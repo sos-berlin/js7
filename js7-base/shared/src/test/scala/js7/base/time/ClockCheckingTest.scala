@@ -5,6 +5,7 @@ import cats.effect.unsafe.Scheduler
 import js7.base.catsutils.CatsEffectExtensions.fromFutureDummyCancelable
 import js7.base.test.OurAsyncTestSuite
 import js7.base.time.ScalaTime.*
+import js7.base.time.TimestampForTests.ts
 import js7.base.utils.Atomic
 import js7.base.utils.Atomic.extensions.*
 import scala.concurrent.Promise
@@ -31,6 +32,79 @@ final class ClockCheckingTest extends OurAsyncTestSuite:
     .guarantee:
       IO(clock.stop())
     .as(succeed)
+
+  "Clock is moved forward while ticking" - {
+    // The clock ticks every minute. The alarm is 150s away, so ticks check the clock.
+    // TestScheduler provides virtual time and allows moving the clock hands (resetNow),
+    // while the monotonic clock continues undisturbed.
+    val start = ts"2021-01-01T00:00:00Z"
+
+    "Forward 50s: the alarm fires at its scheduled time" in:
+      val scheduler = TestScheduler(start, ioRuntime)
+      val clock = AlarmClock(Some(1.minute))(using scheduler)
+      try
+        @volatile var firedAt: Option[Timestamp] = None
+        clock.scheduleAt(start + 150.s, "ALARM"):
+          firedAt = Some(clock.now())
+
+        scheduler.resetNow(start + 50.s) // Move the clock hands
+        scheduler.tick(59.s) // Now 00:01:49
+        assert(firedAt.isEmpty)
+
+        scheduler.tick(1.s) // Now 00:01:50, the tick corrects the timer to 00:02:30
+        assert(firedAt.isEmpty)
+
+        scheduler.tick(39.s) // Now 00:02:29
+        assert(firedAt.isEmpty)
+
+        scheduler.tick(1.s) // Now 00:02:30
+        assert(firedAt == Some(start + 150.s))
+      finally
+        clock.stop()
+
+    "Forward 70s: the alarm fires at its scheduled time" in:
+      val scheduler = TestScheduler(start, ioRuntime)
+      val clock = AlarmClock(Some(1.minute))(using scheduler)
+      try
+        @volatile var firedAt: Option[Timestamp] = None
+        clock.scheduleAt(start + 150.s, "ALARM"):
+          firedAt = Some(clock.now())
+
+        scheduler.resetNow(start + 70.s) // Move the clock hands
+        scheduler.tick(59.s) // Now 00:02:09
+        assert(firedAt.isEmpty)
+
+        scheduler.tick(1.s) // Now 00:02:10, the tick corrects the timer to 00:02:30
+        assert(firedAt.isEmpty)
+
+        scheduler.tick(19.s) // Now 00:02:29
+        assert(firedAt.isEmpty)
+
+        scheduler.tick(1.s) // Now 00:02:30
+        assert(firedAt == Some(start + 150.s))
+      finally
+        clock.stop()
+
+    "Forward 130s, the alarm is due before the next tick: the tick fires the alarm late" in:
+      val scheduler = TestScheduler(start, ioRuntime)
+      val clock = AlarmClock(Some(1.minute))(using scheduler)
+      try
+        @volatile var firedAt: Option[Timestamp] = None
+        clock.scheduleAt(start + 150.s, "ALARM"):
+          firedAt = Some(clock.now())
+
+        scheduler.resetNow(start + 130.s) // Move the clock hands
+        scheduler.tick(20.s) // Now 00:02:30, the alarm is due, but no tick has noticed it
+        assert(firedAt.isEmpty)
+
+        scheduler.tick(39.s) // Now 00:03:09
+        assert(firedAt.isEmpty)
+
+        scheduler.tick(1.s) // Now 00:03:10, the first tick after moving the clock fires the alarm
+        assert(firedAt == Some(start + 190.s))
+      finally
+        clock.stop()
+  }
 
 
 private final class SyncWhenDueScheduler(underlying: Scheduler) extends Scheduler:
