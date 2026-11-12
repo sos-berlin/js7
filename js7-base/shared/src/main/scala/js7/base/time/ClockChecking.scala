@@ -2,7 +2,6 @@ package js7.base.time
 
 import cats.effect.unsafe.Scheduler
 import js7.base.log.Logger
-import js7.base.monixlike.MonixLikeExtensions.scheduleAtFixedRate
 import js7.base.monixlike.{SerialSyncCancelable, SyncCancelable}
 import js7.base.time.ClockChecking.*
 import js7.base.time.ScalaTime.*
@@ -12,7 +11,7 @@ import js7.base.utils.Atomic
 import scala.collection.mutable
 import scala.concurrent.duration.*
 import scala.util.control.NonFatal
-import scala.util.{Failure, Success, Try}
+import scala.util.Try
 
 /** Checks the clock for change and corrects the schedule. */
 private[time] trait ClockChecking extends Runnable:
@@ -39,9 +38,12 @@ private[time] trait ClockChecking extends Runnable:
   private val timer = SerialSyncCancelable()
 
   // We tick to check if clock time has been changed, as long as we have an alarm
-  private lazy val tickInterval = clockCheckInterval.toMillis
+  private val tickInterval = clockCheckInterval.toMillis
+  private val clockCheckIntervalString = clockCheckInterval.pretty
   private val ticker = SerialSyncCancelable()
   @volatile private var ticking = false // Written only under lock.synchronized
+  // Guarded by lock.synchronized. Lets an outdated ticker stop instead of re-arming itself.
+  private var tickerGeneration = 0L
   @volatile private var stopped = false
 
   def stop(): Unit =
@@ -110,26 +112,29 @@ private[time] trait ClockChecking extends Runnable:
           None
 
         case Some((firstMilli, alarms)) =>
-          // Reschedule at each tick, in case the clock has been adjusted
+          // Called at each tick, in case the clock has been adjusted
           val now = epochMilli()
           val delay = (firstMilli - now) max 0
-          if delay > tickInterval then
-            startTicking(tickInterval.ms)
+          nextMilli = firstMilli
+          if tickInterval > 0 && delay > tickInterval then
+            startTicking()
           else
             stopTicking()
 
-          logger.trace(s"⏰ scheduleNext: sleep ${delay}ms until ${milliToString(firstMilli)
-            } for ${alarms.mkString(", ")}${
-            (epochMilliToAlarms.size > 1) ?? s" (${epochMilliToAlarms.size} alarm times)"}")
-          nextMilli = firstMilli
-          toMs(delay) match
-            case Failure(t) =>
-              logger.error(s"scheduleNext: delay=${delay}ms is out of range for FiniteDuration: ${
-                alarms.mkString(", ")}")
-              timer := SyncCancelable.empty
-              None
-            case Success(delay) =>
-              Some((scheduleGeneration, firstMilli, delay))
+          if tickInterval > 0 && delay > 2 * tickInterval then
+            // The alarm is far away. Only the ticker calls run(), until the alarm is near.
+            // A tick (even a late one) comes at least tickInterval before the alarm
+            // and sets the timer then.
+            // This saves setting and canceling a timer at each tick.
+            logger.trace(s"⏰ scheduleNext: ${delay}ms until ${milliToString(firstMilli)
+              }, waiting for a tick to set the timer")
+            timer := SyncCancelable.empty
+            None
+          else
+            logger.trace(s"⏰ scheduleNext: sleep ${delay}ms until ${milliToString(firstMilli)
+              } for ${alarms.mkString(", ")}${
+              (epochMilliToAlarms.size > 1) ?? s" (${epochMilliToAlarms.size} alarm times)"}")
+            Some((scheduleGeneration, firstMilli, delay.ms))
 
   /** Sleep until `epochMilli`, which is `delay` from now.
    * <p>
@@ -141,13 +146,30 @@ private[time] trait ClockChecking extends Runnable:
   private def toMs(millis: Long): Try[FiniteDuration] =
     Try((millis max 0).ms)
 
-  private def startTicking(tickInterval: FiniteDuration) =
+  /** Call only while holding the lock. */
+  private def startTicking(): Unit =
     if !ticking && !stopped then
-      logger.trace(s"⏰ Start ticking every ${tickInterval.pretty}")
+      logger.trace(s"⏰ Start ticking every $clockCheckIntervalString")
       ticking = true
-      ticker := scheduler.scheduleAtFixedRate(tickInterval, tickInterval):
-        logger.trace("⏰ Tick")
-        run()
+      tickerGeneration += 1
+      armTicker(tickerGeneration)
+
+  /** Call only while holding the lock.
+   * <p>
+   * tickInterval is positive, so `scheduler.sleep` does not run `onTick` synchronously. */
+  private def armTicker(generation: Long): Unit =
+    ticker := scheduler.sleep(tickInterval.ms, () => onTick(generation))
+
+  /** With fixed delay, so that a paused JVM does not cause a burst of catch-up ticks. */
+  private def onTick(generation: Long): Unit =
+    logger.trace("⏰ Tick")
+    try
+      run()
+    finally
+      lock.synchronized:
+        // Re-arm only if run() has neither stopped nor restarted ticking
+        if ticking && !stopped && generation == tickerGeneration then
+          armTicker(generation)
 
   private def stopTicking() =
     if ticking then
