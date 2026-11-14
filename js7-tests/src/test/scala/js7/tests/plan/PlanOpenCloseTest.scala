@@ -56,6 +56,7 @@ final class PlanOpenCloseTest
       withItems(
         (board, workflow, Workflow.empty, dailyPlan)
       ): (board, workflow, emptyWorkflow, dailyPlan) =>
+        awaitAgentRefAttached(agentPath)
         eventWatch.resetLastWatchedEventId()
 
         val yesterday = "2025-01-02"
@@ -254,6 +255,7 @@ final class PlanOpenCloseTest
     "No order can be added via web service to a closed Plan" in:
       val workflow = Workflow.of(Prompt(expr"'PROMPT'"))
       withItems((workflow, dailyPlan)): (workflow, dailyPlan) =>
+        awaitAgentRefAttached(agentPath)
         eventWatch.resetLastWatchedEventId()
 
         val yesterday = "2024-12-02"

@@ -1351,6 +1351,8 @@ final class LockTest extends OurTestSuite, ControllerAgentForScalaTest:
       Lock(lock2Path)
     )): ( _, _, _) =>
       withItem(workflow, awaitDeletion = true): workflow =>
+        awaitAgentRefAttached(agentPath)
+        awaitAgentRefAttached(bAgentPath)
         controller.resetLastWatchedEventId()
         val orderId = OrderId("ORDER")
         controller.runOrder(FreshOrder(orderId, workflow.path, deleteWhenTerminated = true))

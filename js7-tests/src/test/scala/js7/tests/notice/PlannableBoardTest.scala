@@ -50,6 +50,7 @@ final class PlannableBoardTest
         PostNotices(Seq(board.path)))),
       consumingWorkflow
     )): (dailyPlan, _, postingWorkflow, consumingWorkflow) =>
+      awaitAgentRefAttached(agentPath)
       eventWatch.resetLastWatchedEventId()
       val day = "2024-11-08"
       val planId = dailyPlan.id / day
@@ -126,6 +127,7 @@ final class PlannableBoardTest
         PostNotices(Seq(board.path)))),
       consumingWorkflow),
     ): (_, weeklyPlan, _, postingWorkflow, consumingWorkflow) =>
+      awaitAgentRefAttached(agentPath)
       eventWatch.resetLastWatchedEventId()
       val weeklyPlanId = weeklyPlan.id / "2024w47"
       locally:

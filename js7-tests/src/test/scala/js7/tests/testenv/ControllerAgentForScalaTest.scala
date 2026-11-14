@@ -22,7 +22,9 @@ import js7.base.utils.CatsUtils.syntax.{RichResource, logWhenItTakesLonger}
 import js7.base.utils.ScalaUtils.syntax.{RichJavaClass, *}
 import js7.base.utils.{Allocated, SetOnce}
 import js7.cluster.watch.ClusterWatchService
+import js7.data.agent.AgentPath
 import js7.data.controller.{ControllerCommand, ControllerState}
+import js7.data.item.BasicItemEvent.ItemAttached
 import js7.data.item.{VersionId, VersionedItem, VersionedItemPath}
 import js7.data.order.{FreshOrder, OrderId, OrderObstacle, OrderObstacleCalculator}
 import js7.data.subagent.SubagentItemStateEvent.{SubagentCoupled, SubagentDedicated}
@@ -228,6 +230,11 @@ trait ControllerAgentForScalaTest extends DirectoryProviderForScalaTest:
 
   final def runOrder(order: FreshOrder): Unit =
     controller.runOrder(order.copy(deleteWhenTerminated = true))
+
+  final def awaitAgentRefAttached(agentPath: AgentPath): Unit =
+    val cs = controllerState // because controllerState changes
+    if !cs.isAgentAttached(agentPath) then
+      controller.awaitNext[ItemAttached](_.event.key == agentPath, after = cs.eventId)
 
 
 object ControllerAgentForScalaTest:

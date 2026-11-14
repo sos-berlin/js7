@@ -859,6 +859,10 @@ extends
   def itemToAgentToAttachedState: Map[InventoryItemKey, Map[AgentPath, NotDetached]] =
     agentAttachments.itemToDelegateToAttachedState
 
+  def isAgentAttached(agentPath: AgentPath): Boolean =
+    itemToAgentToAttachedState.get(agentPath).flatMap(_.get(agentPath))
+      .exists(_.isInstanceOf[ItemAttachedState.Attached])
+
   private[controller] def isReferenced(path: InventoryItemPath): Boolean =
     pathToReferencingItemKeys contains path
 

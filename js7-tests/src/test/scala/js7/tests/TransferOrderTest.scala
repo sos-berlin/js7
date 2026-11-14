@@ -164,6 +164,7 @@ extends OurTestSuite, ControllerAgentForScalaTest:
         Prompt(expr("'PROMPT-1'")))
 
     withItems((aBoard, bBoard, workflow)): (aBoard, bBoard, workflow1) =>
+      awaitAgentRefAttached(agentPath)
       val eventId = eventWatch.lastAddedEventId
       val qualifier = "2024-08-23"
       val noticeId = PlanId.Global / aBoard.path / NoticeKey(qualifier)

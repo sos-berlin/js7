@@ -90,6 +90,7 @@ final class PlanTest
       withItems(
         (aBoard, bBoard, postingWorkflow, consumingWorkflow)
       ): (aBoard, bBoard, postingWorkflow, consumingWorkflow) =>
+        awaitAgentRefAttached(agentPath)
         eventWatch.resetLastWatchedEventId()
 
         val planSchema = updateItem(PlanSchema.joc(PlanSchemaId("DailyPlan-2")))
@@ -176,6 +177,7 @@ final class PlanTest
     val planId = dailyPlan.id / "2025-03-12"
 
     withItems((dailyPlan, Workflow.empty)): (dailyPlan, workflow) =>
+      awaitAgentRefAttached(agentPath)
       eventWatch.resetLastWatchedEventId()
 
       val freshOrder =

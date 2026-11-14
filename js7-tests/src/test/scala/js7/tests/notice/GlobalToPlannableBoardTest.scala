@@ -58,6 +58,7 @@ final class GlobalToPlannableBoardTest
     withItems((
       dailyPlan, globalBoard, postingWorkflow, consumingWorkflow
     )): (dailyPlan, globalBoard, postingWorkflow, consumingWorkflow) =>
+      awaitAgentRefAttached(agentPath)
       val startEventId = eventWatch.resetLastWatchedEventId()
       val day = "2025-01-20"
       val planId = dailyPlan.id / day
@@ -152,6 +153,7 @@ final class GlobalToPlannableBoardTest
     withItems((
       dailyPlan, globalBoard, postingWorkflow, consumingWorkflow
     )): (dailyPlan, globalBoard, postingWorkflow, consumingWorkflow) =>
+      awaitAgentRefAttached(agentPath)
       val startEventId = eventWatch.resetLastWatchedEventId()
       val day = "2025-01-22"
       val planId = dailyPlan.id / day
