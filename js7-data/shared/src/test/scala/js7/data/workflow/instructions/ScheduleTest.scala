@@ -9,7 +9,7 @@ import js7.data.workflow.instructions.Schedule.{Continuous, Periodic, Ticking}
 import js7.tester.CirceJsonTester.testJson
 import scala.annotation.nowarn
 
-@nowarn("msg=Illegal literal")
+@nowarn("msg=Ambiguous literal")
 final class ScheduleTest extends OurTestSuite:
   "JSON" in:
     testJson(ScheduleTester.schedule,

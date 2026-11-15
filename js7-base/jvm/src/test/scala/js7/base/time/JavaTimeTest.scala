@@ -11,7 +11,7 @@ import org.scalatest.matchers.should.Matchers.*
 import scala.annotation.nowarn
 import scala.math.Ordering.Implicits.*
 
-@nowarn("msg=Illegal literal")
+@nowarn("msg=Ambiguous literal")
 final class JavaTimeTest extends OurTestSuite:
 
   import JavaTimeTest.ImplicitDurationInt

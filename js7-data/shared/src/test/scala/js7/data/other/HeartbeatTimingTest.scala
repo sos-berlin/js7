@@ -7,7 +7,7 @@ import js7.base.time.ScalaTime.*
 import js7.tester.CirceJsonTester.*
 import scala.annotation.nowarn
 
-@nowarn("msg=Illegal literal")
+@nowarn("msg=Ambiguous literal")
 final class HeartbeatTimingTest extends OurTestSuite:
   "JSON" in:
     testJson(HeartbeatTiming(1111.ms, 3333.ms),json"""

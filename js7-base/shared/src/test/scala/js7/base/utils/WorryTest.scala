@@ -9,7 +9,7 @@ import js7.base.utils.Worry.adaptDurationsToMinimum
 import scala.annotation.nowarn
 import scala.concurrent.duration.{Duration, FiniteDuration}
 
-@nowarn("msg=Illegal literal")
+@nowarn("msg=Ambiguous literal")
 final class WorryTest extends OurAsyncTestSuite:
 
   private lazy val logger = Logger[this.type]

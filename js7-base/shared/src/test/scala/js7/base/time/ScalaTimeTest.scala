@@ -7,7 +7,7 @@ import org.scalatest.matchers.should.Matchers.*
 import scala.annotation.nowarn
 import scala.concurrent.duration.*
 
-@nowarn("msg=Illegal literal")
+@nowarn("msg=Ambiguous literal")
 final class ScalaTimeTest extends OurTestSuite:
 
   "ZeroDuration" in:
