@@ -5,7 +5,6 @@ import cats.effect.std.Queue
 import cats.effect.{Deferred, IO, Ref, ResourceIO}
 import cats.syntax.flatMap.*
 import cats.syntax.foldable.*
-import cats.syntax.parallel.*
 import fs2.Chunk
 import fs2.concurrent.SignallingRef
 import izumi.reflect.Tag
@@ -23,7 +22,7 @@ import js7.base.service.Problems.ServiceStoppedProblem
 import js7.base.service.Service
 import js7.base.time.ScalaTime.*
 import js7.base.time.{Timestamp, WallClock}
-import js7.base.utils.Assertions.assertThat
+import js7.base.utils.Assertions.assertIfStrict
 import js7.base.utils.Atomic.extensions.*
 import js7.base.utils.CatsUtils.syntax.logWhenMethodTakesLonger
 import js7.base.utils.MultipleLinesBracket.{Round, Square, zipWithBracket}
@@ -192,7 +191,7 @@ extends
 
   protected def persistSingle[E <: Event](persist: Persist[S, E])
   : IO[Checked[Persisted[S, E]]] =
-    if isTest then assertThat(!persist.commitOptions.commitLater /*not implemented*/)
+    assertIfStrict(!persist.commitOptions.commitLater /*not implemented*/)
     enqueue(Chunk.singleton(persist)).flatMap: chunk =>
       val (canceledRef, _, whenPersisted) = chunk(0)
       whenPersisted.get
@@ -201,15 +200,12 @@ extends
 
   override protected def persistMultiple[E <: Event](persists: Chunk[Persist[S, E]])
   : IO[Chunk[Checked[Persisted[S, E]]]] =
-    //if persists.size == 1 then
-    //  persistSingle(persists(0)).map(Chunk.singleton)
-    //else
-      if isTest then assertThat(!persists.exists(_.commitOptions.commitLater/*not implemented*/))
-      enqueue(persists).flatMap: chunk =>
-        chunk.parTraverse: (canceledRef, _, whenPersisted) =>
-          whenPersisted.get
-            .onCancel:
-              canceledRef.set(true)
+    assertIfStrict(!persists.exists(_.commitOptions.commitLater/*not implemented*/))
+    enqueue(persists).flatMap: chunk =>
+      // On cancellation, mark the whole chunk as canceled, not only the awaited element.
+      chunk.traverse(_.whenPersisted.get)
+        .onCancel:
+          chunk.traverse_(_.cancel.set(true))
 
   // TODO Visible only for legacy JournalActor.
   private[journal] def enqueue[E <: Event](persists: fs2.Chunk[Persist[S, E]])
