@@ -15,6 +15,7 @@ import js7.data.item.{ItemSigner, VersionedItem}
 import js7.data.workflow.{Workflow, WorkflowParser, WorkflowPath}
 import js7.service.pgp.PgpCommons.RichPGPPublicKey
 import js7.service.pgp.{PgpKeyGenerator, PgpSignatureVerifier, PgpSigner}
+import scala.util.control.NonFatal
 
 /**
   * @author Joacim Zschimmer
@@ -28,10 +29,9 @@ final class SignableItemVerifierTest extends OurTestSuite:
       val signature = signer.signString(workflowString).toGenericSignature
       assert(itemSigner.sign(workflow) == Signed(workflow, SignedString(workflowString, signature)))
     try check()
-    catch { case _: Throwable =>
+    catch case NonFatal(_) =>
       // Generated PGP signature changes every second, so we try again
       check()
-    }
 
   "Verify valid objects" in:
     def check() =
@@ -39,10 +39,9 @@ final class SignableItemVerifierTest extends OurTestSuite:
       assert(signedString == itemSigner.toSignedString(workflow))
       assert(itemVerifier.verify(signedString) == Right(SignedItemVerifier.Verified(Signed(workflow, signedString), signerIds)))
     try check()
-    catch { case _: Throwable =>
+    catch case NonFatal(_) =>
       // Generated PGP signature changes every second, so we try again
       check()
-    }
 
   "Verify falsified" in:
     val tampered = itemSigner.toSignedString(workflow).tamper

@@ -4,6 +4,7 @@ import cats.effect.{IO, Resource}
 import fs2.Stream
 import java.util.NoSuchElementException
 import js7.base.utils.CloseableIterator.*
+import js7.base.utils.Throwables.onExceptionAddSuppressed
 import scala.util.control.NonFatal
 
 
@@ -98,8 +99,8 @@ object CloseableIterator:
   def fromCloseable[C <: AutoCloseable, A](closeable: C)(toIterator: C => Iterator[A]): CloseableIterator[A] =
     try fromIterator(toIterator(closeable)) onClosed { closeable.close() }
     catch { case NonFatal(t) =>  // TODO Use AutoClosable.closeOnError
-      try closeable.close()
-      catch { case NonFatal(tt) if tt ne t => t.addSuppressed(tt) }
+      onExceptionAddSuppressed(t):
+        closeable.close()
       throw t
     }
 
@@ -129,9 +130,8 @@ object CloseableIterator:
       try underlying.next()
       catch
         case t: NoSuchElementException =>
-          try underlying.close()
-          catch
-            case NonFatal(tt) if tt ne t => t.addSuppressed(tt)
+          onExceptionAddSuppressed(t):
+            underlying.close()
           throw t
 
     def close(): Unit = underlying.close()

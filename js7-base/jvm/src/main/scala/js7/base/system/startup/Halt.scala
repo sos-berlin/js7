@@ -2,6 +2,7 @@ package js7.base.system.startup
 
 import js7.base.log.Logger
 import js7.base.system.startup.StartUp.printlnWithClockIgnoringException
+import js7.base.utils.PossiblyNonFatal
 
 /**
   * @author Joacim Zschimmer
@@ -18,16 +19,18 @@ object Halt:
       warnOnly = warnOnly)
 
   private def haltJava2(msg: String, exitCode: Int, warnOnly: Boolean): Nothing =
-    try System.err.println()
-    catch case _: Throwable => {}
+    try
+      try System.err.println()
+      catch case PossiblyNonFatal(_) => {}
 
-    printlnWithClockIgnoringException(msg)
+      printlnWithClockIgnoringException(msg)
 
-    try if warnOnly then logger.warn(msg) else logger.error(msg)
-    catch case _: Throwable => {}
+      try if warnOnly then logger.warn(msg) else logger.error(msg)
+      catch case PossiblyNonFatal(_) => {}
 
-    try Logger.shutdown(fast = true)
-    catch case _: Throwable => {}
-
-    sys.runtime.halt(exitCode)
+      try Logger.shutdown(fast = true)
+      catch case PossiblyNonFatal(_) => {}
+    finally
+      // Halt in any case, even if a fatal Throwable has been thrown
+      sys.runtime.halt(exitCode)
     throw new Error("sys.runtime.halt failed")

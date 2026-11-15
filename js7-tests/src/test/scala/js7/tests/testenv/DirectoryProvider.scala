@@ -30,6 +30,7 @@ import js7.base.utils.CatsUtils.Nel
 import js7.base.utils.CatsUtils.syntax.RichResource
 import js7.base.utils.Closer.syntax.{RichClosersAny, RichClosersAutoCloseable}
 import js7.base.utils.ScalaUtils.syntax.*
+import js7.base.utils.Throwables.onExceptionAddSuppressed
 import js7.base.utils.{Allocated, Atomic, HasCloser}
 import js7.base.web.Uri
 import js7.cluster.watch.ClusterWatch.OnNodeLossEventConfirmRequired
@@ -186,17 +187,15 @@ extends HasCloser:
           catch case NonFatal(t) =>
             // Pekko may crash before the caller gets the error, so we log the error here
             logger.error(s"💥💥💥 ${t.toStringWithCauses}", t.nullIfNoStackTrace)
-            try testController.terminate().await(99.s)
-            catch case t2: Throwable if t2 ne t =>
-              t.addSuppressed(t2)
+            onExceptionAddSuppressed(t):
+              testController.terminate().await(99.s)
             throw t
         try testController.stop.await(99.s)
         catch case NonFatal(t) =>
           // Pekko may crash before the caller gets the error, so we log the error here
           logger.error(s"💥💥💥 ${t.toStringWithCauses}", t.nullIfNoStackTrace)
-          try testController.stop.await(99.s)
-          catch case t2: Throwable if t2 ne t =>
-            t.addSuppressed(t2)
+          onExceptionAddSuppressed(t):
+            testController.stop.await(99.s)
           throw t
         result
 
@@ -286,9 +285,8 @@ extends HasCloser:
       catch case NonFatal(t) =>
         // Pekko may crash before the caller gets the error, so we log the error here
         logger.error(s"💥💥💥 ${t.toStringWithCauses}", t.nullIfNoStackTrace)
-        try agentAllocatedSeq.parTraverse(_.release).await(99.s)
-        catch case t2: Throwable if t2 ne t =>
-          t.addSuppressed(t2)
+        onExceptionAddSuppressed(t):
+          agentAllocatedSeq.parTraverse(_.release).await(99.s)
         throw t
 
     agentAllocatedSeq.parTraverse: allo =>

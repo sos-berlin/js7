@@ -5,7 +5,9 @@ import java.util.concurrent.TimeoutException
 import js7.base.log.Logger
 import js7.base.log.Logger.syntax.*
 import js7.base.scalasource.ScalaSourceLocation
+import js7.base.utils.RethrowableNonFatal
 import js7.base.utils.StackTraces.*
+import scala.annotation.nowarn
 import scala.collection.BuildFrom
 import scala.concurrent.*
 import scala.concurrent.duration.*
@@ -41,9 +43,15 @@ object Futures:
       if name.nonEmpty then setName(name)
       override def run(): Unit =
         try promise.success(body)
-        catch { case t: Throwable =>  // Not only NonFatal (or what should we do else?)
-          promise.failure(t)
-        }
+        catch
+          case RethrowableNonFatal(t) =>  // Not only NonFatal
+            promise.failure(t)
+          case t: VirtualMachineError =>
+            promise.tryFailure(t)
+            throw t
+          case t: ThreadDeath @nowarn("cat=deprecation") =>
+            promise.tryFailure(t)
+            throw t
     } .start()
     promise.future
 

@@ -16,6 +16,7 @@ import js7.base.thread.IOExecutor.env.interruptibleVirtualThread
 import js7.base.time.ScalaTime.*
 import js7.base.utils.CatsUtils.syntax.logWhenItTakesLonger
 import js7.base.utils.Delayer.extensions.onFailureRestartWithDelayer
+import js7.base.utils.PossiblyNonFatal
 import js7.base.utils.ScalaUtils.syntax.{RichBoolean, RichThrowable}
 import scala.annotation.nowarn
 import scala.concurrent.duration.FiniteDuration
@@ -101,8 +102,8 @@ object BasicDirectoryWatch:
   private val logger = Logger[this.type]
 
   // https://bugs.openjdk.java.net/browse/JDK-7133447
-  @nowarn("cat=deprecation")
-  private val sensitivity = isMac ? com.sun.nio.file.SensitivityWatchEventModifier.HIGH
+  private val sensitivity = isMac ?
+    (com.sun.nio.file.SensitivityWatchEventModifier.HIGH: @nowarn("cat=deprecation"))
 
   @nowarn("cat=deprecation")
   val systemWatchDelay: FiniteDuration =
@@ -115,7 +116,7 @@ object BasicDirectoryWatch:
       case None => Array.empty
       case Some(sensitivity) =>
         try Array(sensitivity)
-        catch case t: Throwable =>
+        catch case PossiblyNonFatal(t) =>
           logger.debug(s"❗ SensitivityWatchEventModifier.HIGH => ${t.toStringWithCauses}")
           Array.empty
 

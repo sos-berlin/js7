@@ -6,16 +6,15 @@ import fs2.{Pure, Stream}
 import io.circe.{Decoder, Json}
 import js7.base.catsutils.IArrayExtensions.mapOrKeep
 import js7.base.crypt.Signed
-import js7.base.log.Logger
 import js7.base.thread.CatsBlocking.syntax.*
 import js7.base.time.ScalaTime.*
 import js7.base.utils.ScalaUtils.syntax.*
+import js7.base.utils.Throwables.onExceptionAddSuppressed
 import js7.base.utils.{Atomic, Lazy}
 import js7.data.item.BasicItemEvent.ItemDeleted
 import js7.data.item.ItemOperation.{AddOrChangeOperation, AddOrChangeSigned, AddOrChangeSimple, AddVersion}
 import js7.data.item.{InventoryItem, InventoryItemPath, ItemOperation, SignableItem, SimpleItem, UnsignedSimpleItem, VersionId, VersionedItem, VersionedItemPath}
 import js7.data.workflow.{Workflow, WorkflowPath}
-import js7.tests.testenv.BlockingItemUpdater.*
 import org.scalatest.Assertions.assert
 import scala.annotation.tailrec
 import scala.util.control.NonFatal
@@ -78,10 +77,8 @@ trait BlockingItemUpdater:
         deleteItems(realItems.map(_.path)*)
       a
     catch case NonFatal(t) if !deleted =>
-      try deleteItems(realItems.map(_.path)*)
-      catch case NonFatal(tt) =>
-        if tt ne t then t.addSuppressed(tt)
-        if t.getSuppressed.isEmpty then logger.error(s"deleteItems => ${t.toStringWithCauses}")
+      onExceptionAddSuppressed(t):
+        deleteItems(realItems.map(_.path)*)
       throw t
 
   final def updateItem[I <: InventoryItem](item: I)
@@ -138,7 +135,3 @@ trait BlockingItemUpdater:
       .append:
         Stream.iterable(paths).map(ItemOperation.Remove(_))
     .await(99.s).orThrow
-
-
-object BlockingItemUpdater:
-  private lazy val logger = Logger[this.type]

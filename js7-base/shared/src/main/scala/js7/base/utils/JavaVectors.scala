@@ -76,6 +76,6 @@ object JavaVectors:
           logger.info(s"🌶️  Using fast Java incubator vectors (${
             byteVectorSpecies.length * 8}-bit/${byteVectorSpecies.length}-byte)")
           true
-    catch case t: Throwable =>
+    catch case PossiblyNonFatal(t) =>
       logger.debug(t.toStringWithCauses)
       false

@@ -2,6 +2,7 @@ package js7.base.utils
 
 import java.util.Objects.requireNonNull
 import js7.base.log.Logger
+import js7.base.utils.Throwables.onExceptionAddSuppressed
 import scala.util.control.{ControlThrowable, NonFatal}
 
 // TODO Use scala.util.Using instead of this
@@ -28,25 +29,16 @@ object AutoClosing:
   final def closeOnError[A <: AutoCloseable, B](closeable: A)(body: => B): B =
     requireNonNull(closeable)
     try body
-    catch
-      case t: Throwable =>
-        closeAfterError(closeable, t)
-        throw t
+    catch case RethrowableNonFatal(t) =>
+      closeAfterError(closeable, t)
+      throw t
 
   private def closeAfterError[A <: AutoCloseable](resource: A, t: Throwable): Unit =
     t match
       case NonFatal(_) | _: ControlThrowable => // Normal exception
       case _ => logger.error(t.toString, t)
-    try resource.close()
-    catch
-      case suppressed: Throwable =>
-        if t ne suppressed then
-          t.addSuppressed(suppressed)
-          val suppresseds = t.getSuppressed
-          if suppresseds.isEmpty || (suppresseds.last ne suppressed) then // Suppression disabled?
-            logger.warn(
-              s"While handling an exception, this second exception is ignored: $suppressed\n" +
-                s"Original exception is: $t", suppressed)
+    onExceptionAddSuppressed(t):
+      resource.close()
 
 
   object syntax:

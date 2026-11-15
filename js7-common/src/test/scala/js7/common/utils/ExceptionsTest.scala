@@ -59,17 +59,6 @@ final class ExceptionsTest extends OurTestSuite:
         throw exception
     assert(logged == ((exception.toString, exception)))
 
-  "andRethrow" in:
-    assert(
-      intercept[IllegalArgumentException] {
-        try throw new IllegalArgumentException
-        catch andRethrow {}
-      }.getSuppressed.isEmpty)
-    intercept[IllegalArgumentException] {
-      try throw new IllegalArgumentException
-      catch andRethrow { throw new IllegalStateException }
-    } .getSuppressed.map(_.getClass) shouldBe Array(classOf[IllegalStateException])
-
 
 object ExceptionsTest:
   private val logger = Logger[this.type]

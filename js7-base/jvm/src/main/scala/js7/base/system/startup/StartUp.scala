@@ -11,7 +11,7 @@ import js7.base.time.JavaTimestamp.specific.*
 import js7.base.time.ScalaTime.*
 import js7.base.time.Timestamp
 import js7.base.utils.ByteUnits.toKiBGiB
-import js7.base.utils.Once
+import js7.base.utils.{Once, PossiblyNonFatal}
 import js7.base.utils.ScalaUtils.syntax.*
 import scala.concurrent.duration.FiniteDuration
 import scala.jdk.CollectionConverters.*
@@ -21,9 +21,7 @@ import scala.jdk.CollectionConverters.*
   */
 object StartUp:
 
-  val startedAt: Timestamp =
-    try Timestamp.ofEpochMilli(ManagementFactory.getRuntimeMXBean.getStartTime)
-    catch case _: Throwable => Timestamp.now // paranoid
+  val startedAt: Timestamp = Timestamp.ofEpochMilli(ManagementFactory.getRuntimeMXBean.getStartTime)
 
   private var _isMain = false
   private val logClasspathOnce = Once()
@@ -108,7 +106,7 @@ object StartUp:
 
   def printlnWithClockIgnoringException(line: String): Unit =
     try printlnWithClock(line)
-    catch { case _: Throwable => }
+    catch case PossiblyNonFatal(_) => ()
 
   def printlnWithClock(line: String): Unit =
     System.err.println(s"$nowString $line")

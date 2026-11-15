@@ -19,7 +19,7 @@ import js7.base.utils.CatsUtils.syntax.logWhenItTakesLonger
 import js7.base.utils.ScalaUtils.implicitClass
 import js7.base.utils.ScalaUtils.syntax.{RichAny, RichBoolean, RichJavaClass, RichThrowable, hideNullForJava}
 import js7.base.utils.StackTraces.StackTraceThrowable
-import js7.base.utils.{Atomic, Once, Tests, Worry}
+import js7.base.utils.{Atomic, Once, PossiblyNonFatal, Tests, Worry}
 import org.slf4j.{LoggerFactory, Marker, MarkerFactory}
 import scala.annotation.unused
 import scala.concurrent.duration.Deadline
@@ -590,7 +590,7 @@ object Logger extends AdHocLogger:
             val s = o.toString
             if s.startsWith("(") && s.endsWith(")") then s.substring(1, s.length - 1) else s
           case o => o.toString
-      catch case t: Throwable => t.toStringWithCauses
+      catch case PossiblyNonFatal(t) => t.toStringWithCauses
 
     marker match
       case null =>

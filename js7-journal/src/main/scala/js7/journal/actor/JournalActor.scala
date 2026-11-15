@@ -12,6 +12,7 @@ import js7.base.scalasource.ScalaSourceLocation
 import js7.base.thread.CatsBlocking.syntax.awaitInfinite
 import js7.base.thread.CatsBlocking.unsafeRunSyncX
 import js7.base.time.ScalaTime.*
+import js7.base.utils.RethrowableNonFatal
 import js7.base.utils.ScalaUtils.syntax.*
 import js7.common.pekkoutils.SupervisorStrategies
 import js7.data.Problems.ClusterNodeHasBeenSwitchedOverProblem
@@ -75,7 +76,7 @@ extends Actor, Stash:
        val persisted = whenCommitted.get.awaitInfinite.orThrow
        reply(sender, replyTo,
          Output.Stored(Right(persisted), callersItem))
-     catch case t: Throwable =>
+     catch case RethrowableNonFatal(t) =>
       logger.error(t.toStringWithCauses)
       throw t
 

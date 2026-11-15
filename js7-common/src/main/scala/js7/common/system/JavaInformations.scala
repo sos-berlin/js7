@@ -32,6 +32,4 @@ object JavaInformations:
       systemProperties)
 
   lazy val implementationVersion: String =
-    try classOf[Runtime].getMethod("version").invoke(null).toString
-    catch
-      case _: Throwable => sys.props("java.version").nn
+    Runtime.version.toString

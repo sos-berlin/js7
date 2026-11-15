@@ -9,6 +9,7 @@ import js7.base.test.OurTestSuite
 import js7.base.thread.CatsBlocking.syntax.*
 import js7.base.time.ScalaTime.*
 import js7.base.utils.AutoClosing.autoClosing
+import js7.base.utils.Throwables.onExceptionAddSuppressed
 import js7.base.utils.ScalaUtils.syntax.*
 import js7.data.agent.AgentPath
 import js7.data.controller.ControllerEvent
@@ -115,12 +116,11 @@ final class RecoveryTest extends OurTestSuite:
     directoryProvider.runController() { controller =>
       // TODO Duplicate code in DirectoryProvider
       try body(controller)
-      catch { case NonFatal(t) =>
+      catch case NonFatal(t) =>
         logger.error(t.toStringWithCauses) /* Pekko may crash before the caller gets the error so we log the error here */
-        try controller.terminate(suppressSnapshot = true).await(99.s)
-        catch { case t2: Throwable if t2 ne t => t.addSuppressed(t2) }
+        onExceptionAddSuppressed(t):
+          controller.terminate(suppressSnapshot = true).await(99.s)
         throw t
-      }
       logger.info("🔥🔥🔥 TERMINATE CONTROLLER 🔥🔥🔥")
       controller.terminate(suppressSnapshot = true).await(99.s)
     }
