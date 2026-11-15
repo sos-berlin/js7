@@ -48,7 +48,7 @@ import scala.util.control.NonFatal
 // shadow sbt-scalajs' crossProject and CrossType from Scala.js 0.6.x
 import sbtcrossproject.CrossPlugin.autoImport.crossProject
 
-ThisBuild / scalaVersion := "3.10.0"
+ThisBuild / scalaVersion := "3.10.1"
 
 // Pipelining speeds up clean builds only. With incremental compilation, the early jar
 // (target/scala-*/early/early.jar) contains only the recompiled .tasty files,
@@ -801,7 +801,7 @@ lazy val `js7-service-lz4` = project
     `js7-base`.jvm % "test->test")
   .settings(commonSettings)
   .settings {
-    libraryDependencies +="at.yawk.lz4" % "lz4-java" % "1.12.1"
+    libraryDependencies +="at.yawk.lz4" % "lz4-java" % "1.14.0"
   }
 
 lazy val `js7-service-pgp` = project
@@ -853,7 +853,7 @@ lazy val `js7-tests` = project
     description := "JS7 Tests")
   .settings {
     import Dependencies.*
-    val jettyVersion  = "12.1.14"
+    val jettyVersion  = "12.1.15"
     libraryDependencies ++=
       pekkoHttpTestkit % "test" ++  // For IntelliJ IDEA 2018.2
       scalaTest ++

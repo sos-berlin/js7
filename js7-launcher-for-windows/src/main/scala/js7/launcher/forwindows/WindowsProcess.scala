@@ -3,9 +3,9 @@ package js7.launcher.forwindows
 import cats.effect.IO
 import com.sun.jna.platform.win32.Advapi32Util.getEnvironmentBlock
 import com.sun.jna.platform.win32.Kernel32Util.closeHandle
-import com.sun.jna.platform.win32.WinBase.*
+import com.sun.jna.platform.win32.WinBase.{CREATE_UNICODE_ENVIRONMENT, INFINITE, INVALID_HANDLE_VALUE, PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFO}
 import com.sun.jna.platform.win32.WinError.ERROR_ACCESS_DENIED
-import com.sun.jna.platform.win32.WinNT.*
+import com.sun.jna.platform.win32.WinNT.{HANDLE, LOGON32_LOGON_BATCH, LOGON32_PROVIDER_DEFAULT, TOKEN_ALL_ACCESS}
 import com.sun.jna.platform.win32.Wincon.{STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE}
 import com.sun.jna.ptr.IntByReference
 import com.sun.jna.{Structure, WString}
