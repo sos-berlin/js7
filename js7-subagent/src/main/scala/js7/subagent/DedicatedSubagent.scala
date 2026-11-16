@@ -47,6 +47,7 @@ import js7.subagent.configuration.SubagentConf
 import js7.subagent.job.JobDriver
 import scala.collection.mutable
 import scala.concurrent.duration.{Deadline, FiniteDuration}
+import scala.util.control.NoStackTrace
 
 private final class DedicatedSubagent private(
   val subagentId: SubagentId,
@@ -397,9 +398,18 @@ extends Service.StoppableByRequest:
     (outErr: StdoutOrStderr, stdouterrStopper: AtomicStopper) =>
       stream =>
         val eventStream = stream.map(string => orderId <-: OrderStdWritten(outErr)(string))
-        journal.persistStream(eventStream, stdouterrStopper): (events, persistChunk) =>
-          outErrStatistics(outErr).count(n = events.size, charCount = countChars(events)):
-            persistChunk
+        journal.persistStream(eventStream): (events, persistChunk) =>
+          // The stopper is checked for each chunk while the persist is in progress.
+          // A stop ends the stream.
+          stdouterrStopper.resource.use:
+            case Some(stopReason) =>
+              IO.raiseError(OutErrStoppedException(stopReason))
+            case None =>
+              outErrStatistics(outErr).count(n = events.size, charCount = countChars(events)):
+                persistChunk
+        .recover:
+          case OutErrStoppedException(stopReason) =>
+            logger.debug(s"◼️ stdout/stderr persistence stopped: $stopReason")
 
   private def countChars(events: Seq[MaybeTsKeyedEvent[OrderStdWritten]]): Int =
     events.iterator.map(_.keyedEvent.event.chunk.length).sum
@@ -519,3 +529,7 @@ private object DedicatedSubagent:
   private final case class StopParams(
     signal: Option[ProcessSignal] = Some(SIGKILL),
     dropEventsAfter: Option[FiniteDuration] = None)
+
+
+  private final case class OutErrStoppedException(stopReason: String)
+    extends RuntimeException(stopReason), NoStackTrace
