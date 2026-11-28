@@ -4,6 +4,7 @@ import cats.effect.std.AtomicCell
 import cats.effect.{Deferred, IO, ResourceIO}
 import cats.syntax.option.none
 import js7.agent.configuration.AgentConfiguration
+import js7.base.configutils.Configs.ConvertibleConfig
 import js7.agent.data.AgentState
 import js7.agent.data.commands.AgentCommand
 import js7.agent.data.commands.AgentCommand.Response.Accepted
@@ -52,6 +53,9 @@ extends
   protected type Termination = DirectorTermination
 
   private val journal = workingClusterNode.journal
+  // TEST ONLY: name of a system property which, when set, simulates an unreachable Agent for Reset
+  private val testResetNotReachingAgentKey =
+    agentConf.config.optionAs[String]("js7.agent.TEST-SIMULATE-RESET-NOT-REACHING-AGENT")
   private val lock = AsyncLock()
   private val register = new CommandRegister[AgentCommand]
 
@@ -131,6 +135,10 @@ extends
             yield
               CoupleController.Response(
                 orderIds = journal.unsafeAggregate().idToOrder.keySet)
+
+      // TEST ONLY: simulate that Reset does not reach the Agent
+      case cmd: Reset if testResetNotReachingAgentKey.exists(sys.props.contains) =>
+        IO.left(Problem.pure(s"TEST: $cmd does not reach the Agent"))
 
       case cmd: Reset =>
         reset(cmd, meta)
