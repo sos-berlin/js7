@@ -25,7 +25,7 @@ object Dependencies
   val sourcecodeVersion = "0.4.4"
   val disciplineVersion = "1.7.0"
   val disciplineScalaTestVersion = "2.3.0"
-  val fs2Version = "3.14.0"
+  val fs2Version = "3.16.0"
   val literallyVersion = "1.2.0"
   val scribeVersion = "3.6.7" // TODO "3.8.2"
   val scalaJsDomVersion = "2.2.0"

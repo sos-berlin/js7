@@ -6,7 +6,6 @@ import js7.base.auth.{UserAndPassword, UserId}
 import js7.base.configutils.Configs.*
 import js7.base.data.ByteArray
 import js7.base.data.ByteSequence.ops.*
-import js7.base.fs2utils.StreamExtensions.onErrorEvalTap
 import js7.base.generic.SecretString
 import js7.base.io.file.FileUtils.syntax.*
 import js7.base.log.Logger
