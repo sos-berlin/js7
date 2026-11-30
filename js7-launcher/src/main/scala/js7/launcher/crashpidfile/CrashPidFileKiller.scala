@@ -1,11 +1,12 @@
 package js7.launcher.crashpidfile
 
 import cats.effect.{ExitCode, IO, Resource, ResourceIO}
-import com.typesafe.config.{Config, ConfigFactory}
+import com.typesafe.config.Config
 import fs2.{Pipe, Stream}
 import java.io.{FileInputStream, InputStream}
 import java.nio.BufferUnderflowException
 import java.nio.file.Path
+import js7.base.config.Js7Config
 import js7.base.convert.AsJava.StringAsPath
 import js7.base.io.ReaderStreams.inputStreamToByteStream
 import js7.base.io.process.Pid
@@ -80,7 +81,7 @@ object CrashPidFileKiller extends ServiceApp:
     dontExecute: Boolean = false,
     sigkillDelay: FiniteDuration = ZeroDuration)
   extends BasicConfiguration:
-    val config: Config = ConfigFactory.empty
+    val config: Config = Js7Config.defaultConfig
 
     val name = "CrashPidFileKiller"
 
