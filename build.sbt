@@ -49,7 +49,14 @@ import scala.util.control.NonFatal
 import sbtcrossproject.CrossPlugin.autoImport.crossProject
 
 ThisBuild / scalaVersion := "3.9.0"
-ThisBuild / usePipelining := version.value.endsWith("-SNAPSHOT") && !isMac/*works only with clean*/
+
+// Pipelining speeds up clean builds only. With incremental compilation, the early jar
+// (target/scala-*/early/early.jar) contains only the recompiled .tasty files,
+// and dependent modules may fail to compile ("Cannot resolve reference to type ...").
+// So we enable pipelining only in some clean-* build commands (see below).
+ThisBuild / usePipelining := false
+val enablePipelining = """set ThisBuild / usePipelining := version.value.endsWith("-SNAPSHOT")"""
+val disablePipelining = "set ThisBuild / usePipelining := false"
 
 val rootDirectory = Paths.get(".").toAbsolutePath
 lazy val js7Target = {
@@ -65,11 +72,11 @@ val publishRepositoryUri             = sys.props.get("publishRepository.uri")
 val isForDevelopment                 = sys.props contains "dev"
 
 addCommandAlias("clean-all"      , "js7-tester/clean; clean")
-//addCommandAlias("clean-all"      , "; js7JS/clean; js7-tester/clean; clean")
-addCommandAlias("clean-publish"  , "; clean-all; build; publish-all")
-addCommandAlias("clean-build"    , "; clean-all; build")
-addCommandAlias("clean-build-only", "; clean-all; build-only")
-addCommandAlias("clean-pack"     , "; clean-all; compile-only; pack")
+//addCommandAlias("clean-all"      , "js7JS/clean; js7-tester/clean; clean")
+addCommandAlias("clean-publish"  , s"clean-all; $enablePipelining; build; $disablePipelining; publish-all")
+addCommandAlias("clean-build"    , s"clean-all; $enablePipelining; build; $disablePipelining")
+addCommandAlias("clean-build-only", s"clean-all; $enablePipelining; build-only; $disablePipelining")
+addCommandAlias("clean-pack"     , s"clean-all; $enablePipelining; compile-only; $disablePipelining; pack")
 addCommandAlias("build"          ,
   if (testParallelization > 1)
     "; test-all; pack"
