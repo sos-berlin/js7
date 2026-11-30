@@ -62,6 +62,12 @@ extends Service.StoppableByRequest:
   private val untilFetchingStopped = Deferred.unsafe[IO, Unit]
   private val onFetchedEventsLock = AsyncLock() // Fence for super.isStopping
 
+  // Serializes AgentCommand.Reset, because it is sent by couple (repeating) and by ResetAgent.
+  private val resetLock = AsyncLock()
+  // Set when this DirectorDriver's Agent has accepted AgentCommand.Reset (or is already reset).
+  // The Agent is then shutting down and would reject a second Reset with AgentIsShuttingDown.
+  @volatile private var isAgentReset = false
+
   logger.trace(s"initialEventId=$initialEventId")
 
   protected def start =
@@ -102,6 +108,8 @@ extends Service.StoppableByRequest:
                         case _: Resetting => Some(agentPath <-: AgentReset)
                         case _ => None
             case _ =>
+              // Not resetting: the Agent is (to be) dedicated anew, so it needs a new Reset later
+              isAgentReset = false
               IO.pure(Checked.unit)
         .flatMapT: _ =>
           dedicateAgentIfNeeded(directorDriver)
@@ -239,12 +247,22 @@ extends Service.StoppableByRequest:
 
   private def resetAgent(agentRunId: Option[AgentRunId]): IO[Checked[Unit]] =
     logger.debugIO:
-      executeCommand(client, AgentCommand.Reset(agentRunId))
-        .logWhenMethodTakesLonger
-        .recoverFromProblem:
-          case problem @ AgentNotDedicatedProblem =>
-            logger.info(s"AgentCommand.Reset: Agent is already reset: $problem")
-        .rightAs(())
+      resetLock.lock:
+        IO.defer:
+          if isAgentReset then
+            logger.debug("AgentCommand.Reset has already been accepted by the Agent")
+            IO.right(())
+          else
+            executeCommand(client, AgentCommand.Reset(agentRunId))
+              .logWhenMethodTakesLonger
+              .recoverFromProblem:
+                case problem @ AgentNotDedicatedProblem =>
+                  logger.info(s"AgentCommand.Reset: Agent is already reset: $problem")
+              .rightAs(())
+              .flatMapT: _ =>
+                IO:
+                  isAgentReset = true
+                  Checked.unit
 
   def executeCommand(command: AgentCommand, mustBeCoupled: Boolean = false)
   : IO[Checked[command.Response]] =
