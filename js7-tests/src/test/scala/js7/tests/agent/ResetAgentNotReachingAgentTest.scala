@@ -1,25 +1,25 @@
 package js7.tests.agent
 
 import js7.base.configutils.Configs.HoconStringInterpolator
-import js7.base.log.Logger
 import js7.base.test.OurTestSuite
+import js7.base.thread.CatsBlocking.syntax.await
 import js7.base.thread.Futures.implicits.SuccessFuture
 import js7.base.time.ScalaTime.*
 import js7.common.auth.SecretStringGenerator
-import js7.data.agent.AgentPath
-import js7.data.agent.AgentRefStateEvent.{AgentDedicated, AgentReset}
+import js7.data.agent.{AgentPath, AgentRefState}
+import js7.data.agent.AgentRefStateEvent.{AgentDedicated, AgentReady, AgentReset, AgentResetStarted}
 import js7.data.controller.ControllerCommand.ResetAgent
-import js7.data.order.OrderEvent.{OrderProcessed, OrderStdoutWritten}
-import js7.data.order.{OrderId, OrderOutcome}
+import js7.data.delegate.DelegateCouplingState
+import js7.data.order.OrderEvent.OrderStdoutWritten
+import js7.data.order.OrderId
 import js7.data.workflow.{Workflow, WorkflowPath}
+import js7.tester.ScalaTestUtils.awaitAndAssert
 import js7.tests.agent.ResetAgentNotReachingAgentTest.*
 import js7.tests.jobs.SemaphoreJob
 import js7.tests.testenv.ControllerAgentForScalaTest
 
-/** ResetAgent(force) with an Agent that does not receive the Reset command.
-  * The Controller ignores the failed Reset and continues with the AgentRef reset.
-  * The Agent still runs the Order. Its OrderProcessed event is inapplicable
-  * for the Controller's failed Order, so the Controller crashes.
+/** ResetAgent(force) with an Agent that does not execute the Reset command.
+  * The ResetAgent command is accepted, but the AgentRef stays in Resetting state (JS-2216).
   */
 final class ResetAgentNotReachingAgentTest extends OurTestSuite, ControllerAgentForScalaTest:
 
@@ -38,45 +38,53 @@ final class ResetAgentNotReachingAgentTest extends OurTestSuite, ControllerAgent
   protected def agentPaths = Seq(agentPath)
   protected def items = Nil
 
-  "ResetAgent with unreachable Agent: Controller continues with AgentRef reset and crashes on OrderProcessed" in:
+  "ResetAgent with unreachable Agent: Controller resets Agent before dedicating it" in:
+    controller.resetLastWatchedEventId()
     val orderId = OrderId("BLOCKED")
     val workflow = updateItem:
       Workflow(WorkflowPath("WORKFLOW"), Seq(
         TestJob.execute(agentPath)))
     addOrder(orderId, workflow.path)
-    eventWatch.awaitNextKey[OrderStdoutWritten](orderId)
-
-    val beforeResetEventId = eventWatch.lastAddedEventId
+    controller.awaitNextKey[OrderStdoutWritten](orderId)
 
     // The Agent does not execute the Reset command (see AgentCommandExecutor)
     sys.props(simulateResetNotReachingAgentKey) = "true"
     try
+      // The Controller accepts the command, despite the failed AgentCommand.Reset (JS-2216).
+      // The Reset is delayed: the AgentRef stays in Resetting state, no AgentReset is emitted.
       execCmd:
         ResetAgent(agentPath, force = true)
-      eventWatch.await[AgentReset](after = beforeResetEventId)
+      controller.awaitNextKey[AgentResetStarted](agentPath)
+      awaitAndAssert:
+        controllerState.keyTo(AgentRefState)(agentPath).couplingState ==
+          DelegateCouplingState.Resetting(force = true)
     finally
       sys.props.remove(simulateResetNotReachingAgentKey)
 
-    eventWatch.await[AgentDedicated](after = beforeResetEventId)
+    controller.awaitNext[AgentReset]()
 
-    // Release the semaphore: the Agent reports OrderProcessed for the failed Order
-    TestJob.continue()
+    // TestAgent releases its web server only when untilTerminated is called.
+    // Until then, the terminated Agent responds AgentIsShuttingDown.
+    agent.untilTerminated.await(99.s)
 
-    // The Agent completes the order
-    val processed = agent.eventWatch.await[OrderProcessed](_.key == orderId)
-    assert(processed.head.value.event == OrderProcessed(OrderOutcome.succeeded))
-
-    // The Controller must not terminate
+    // Like the start script after ProgramTermination.Restart, start the Agent again
+    val restartedAgent = directoryProvider.startAgent(agentPath).await(99.s)
     try
-      val termination = controller.terminated.await(10.s)
-      fail(s"Controller terminated: $termination")
-    catch case _: java.util.concurrent.TimeoutException =>
-      // The Controller keeps running
-      succeed
+      controller.awaitNext[AgentDedicated]()
+      controller.awaitNext[AgentReady]()
+
+      // The Controller must not terminate (as in previous version)
+      try
+        val termination = controller.terminated.await(3.s)
+        fail(s"Controller terminated: $termination")
+      catch case _: java.util.concurrent.TimeoutException =>
+        // The Controller keeps running
+        succeed
+    finally
+      restartedAgent.terminate().await(99.s)
 
 
 object ResetAgentNotReachingAgentTest:
-  private val logger = Logger[this.type]
   private val agentPath = AgentPath("AGENT")
 
   final class TestJob extends SemaphoreJob(TestJob)
