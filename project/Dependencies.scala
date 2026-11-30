@@ -4,7 +4,7 @@ import scala.language.implicitConversions
 //noinspection TypeAnnotation
 object Dependencies
 {
-  val bouncyCastleVersion = "1.86"
+  val bouncyCastleVersion = "1.87"
   val pekkoVersion = "1.7.1"
   val pekkoHttpVersion = "1.4.2"
   val slf4jVersion = "2.0.20"  // See also plugins.sbt
@@ -24,12 +24,12 @@ object Dependencies
   val sourcecodeVersion = "0.4.4"
   val disciplineVersion = "1.7.0"
   val disciplineScalaTestVersion = "2.3.0"
-  val fs2Version = "3.14.0"
+  val fs2Version = "3.16.0"
   val literallyVersion = "1.2.0"
   val scribeVersion = "3.6.7" // TODO "3.8.2"
   val scalaJsDomVersion = "2.2.0"
   val softwaremillTaggingVersion = "2.3.5"
-  val reactorVersion = "3.8.8"
+  val reactorVersion = "3.9.0"
   val vavrVersion = "1.1.0"
   val jnaVersion = "5.19.1"
 
@@ -55,7 +55,7 @@ object Dependencies
 
   val javaxInject         = "javax.inject" % "javax.inject" % "1"
 
-  val typesafeConfig      = "com.typesafe" % "config" % "1.4.9"
+  val typesafeConfig      = "com.typesafe" % "config" % "1.4.10"
 
   val pekkoActor          = "org.apache.pekko" %% "pekko-actor" % pekkoVersion
   val pekkoStream         = "org.apache.pekko" %% "pekko-stream" % pekkoVersion

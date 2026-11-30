@@ -133,6 +133,10 @@ object AgentCommand extends CommonCommand.Companion:
       override def toString = s"Response(${orderIds.size} Orders attached)"
 
 
+  /** Sent by the Controller, Reset kills all processes and resets the Agent including its journal.
+    *
+    * @param agentRunId iff given, then reject the command if the Agent's AgentRunId differs.
+    */
   final case class Reset(agentRunId: Option[AgentRunId])
   extends NonBatch
 

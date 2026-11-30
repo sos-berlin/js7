@@ -28,6 +28,7 @@ import js7.data.item.SignedItemEvent.SignedItemAdded
 import js7.data.item.{BasicItemEvent, InventoryItem, InventoryItemEvent, InventoryItemKey, InventoryItemState, SignableItem, SignableItemKey, UnsignedItem, UnsignedItemKey, UnsignedItemState, UnsignedSimpleItemPath, UnsignedSimpleItemState}
 import js7.data.job.{JobResource, JobResourcePath}
 import js7.data.node.{NodeId, NodeName}
+import js7.data.order.OrderEvent.OrderAttachedToAgent
 import js7.data.order.{Order, OrderEvent, OrderId}
 import js7.data.orderwatch.{FileWatch, OrderWatchEvent, OrderWatchPath}
 import js7.data.state.{EngineState, EngineStateStatistics, EngineState_}
@@ -47,7 +48,7 @@ final case class AgentState(
   meta: AgentMetaState,
   keyToUnsignedItemState_ : Map[UnsignedItemKey, UnsignedItemState],
   idToOrder: Map[OrderId, Order[Order.State]],
-  idToWorkflow: Map[WorkflowId, Workflow/*reduced for this Agent!!!*/],
+  idToWorkflow: Map[WorkflowId, Workflow],
   pathToJobResource: Map[JobResourcePath, JobResource],
   keyToSignedItem : Map[SignableItemKey, Signed[SignableItem]],
   statistics: EngineStateStatistics)
@@ -78,15 +79,11 @@ extends
 
   /** A Controller has initialized this Agent? */
   def isDedicated: Boolean =
-    agentPath.nonEmpty/*shortcut*/
+    agentPath.nonEmpty
 
-  def isFreshlyDedicated: Boolean =
-    isDedicated &&
-      withoutStatistics == AgentState.empty.copy(
-        eventId = eventId,
-        standards = standards,
-        meta = meta,
-        statistics = EngineStateStatistics.empty)
+  /** AgentState is touched when an item or order has been attached. */
+  def isTouched: Boolean =
+    meta.isTouched
 
   def withoutStatistics: AgentState =
     copy(statistics = EngineStateStatistics.empty)
@@ -131,7 +128,7 @@ extends
 
   override protected def applyOrderEvent(orderId: OrderId, event: OrderEvent): Checked[AgentState] =
     event match
-      case event: OrderEvent.OrderAttachedToAgent =>
+      case event: OrderAttachedToAgent =>
         if idToOrder isDefinedAt orderId then
           Left(Problem.pure(s"Duplicate order attached: $orderId"))
         else
@@ -297,9 +294,24 @@ extends
             controllerRunId = controllerRunId)))
 
       case _ => applyStandardEvent(keyedEvent)
-    .map: agentState =>
-      agentState.copy(
-        statistics = agentState.statistics.applyKeyedEvent(keyedEvent))
+    .flatMap: agentState =>
+      //val statistics = agentState.statistics.applyKeyedEvent(keyedEvent)
+      if !agentState.isTouched && isTouchingAgentState(keyedEvent) then
+        if agentState.meta.isEmpty then
+          Left(Problem("Agent has not been dedicated"))
+        else
+          Right(agentState.copy(
+            meta = agentState.meta.copy(isUntouched = false)))
+      else
+        Right(agentState)
+
+  private def isTouchingAgentState(keyedEvent: KeyedEvent[Event]): Boolean =
+    keyedEvent.event match
+      case _: ItemAttachedToMe => true
+      case _: SignedItemAttachedToMe => true
+      case _: OrderAttachedToAgent => true
+      case _: ClusterEvent => true
+      case _ => false
 
   def keyToUnsignedItemState: MapView[UnsignedItemKey, UnsignedItemState] =
     keyToUnsignedItemState_.view
@@ -442,10 +454,15 @@ extends
     agentPath: AgentPath,
     agentRunId: AgentRunId,
     controllerId: ControllerId,
-    controllerRunId: Option[ControllerRunId]/*COMPATIBLE None until v2.5, Some since v2.6*/):
+    controllerRunId: Option[ControllerRunId] /*COMPATIBLE None until v2.5, Some since v2.6*/ ,
+    /** False as soon as an item or an order has been attached (never set back to true). */
+    isUntouched: Boolean):
 
     def isEmpty: Boolean =
       this == AgentMetaState.empty
+
+    inline def isTouched: Boolean =
+      !isUntouched
 
     def clusterNodeIdToSubagentId(nodeId: NodeId): Checked[SubagentId] =
       nodeId match
@@ -465,11 +482,12 @@ extends
         AgentPath.empty,
         AgentRunId.empty,
         ControllerId("NOT-YET-INITIALIZED"),
-        None)
+        None,
+        isUntouched = true)
 
-    implicit val jsonEncoder: Encoder.AsObject[AgentMetaState] = deriveEncoder
-    implicit val jsonDecoder: Decoder[AgentMetaState] =
-      c => for
+    given jsonEncoder: Encoder.AsObject[AgentMetaState] = deriveEncoder
+    given jsonDecoder: Decoder[AgentMetaState] = c =>
+      for
         directors <- c.get[Option[SubagentId]]("subagentId").flatMap:
           case None => c.get[Option[Seq[SubagentId]]]("directors").map(_.toVector.flatten)
           case Some(subagentId) => Right(Seq(subagentId))
@@ -477,7 +495,9 @@ extends
         agentRunId <- c.get[AgentRunId]("agentRunId")
         controllerId <- c.get[ControllerId]("controllerId")
         controllerRunId <- c.get[Option[ControllerRunId]]("controllerRunId")
-      yield AgentMetaState(directors, agentPath, agentRunId, controllerId, controllerRunId)
+        isUntouched <- c.getOrElse[Boolean]("isUntouched")(false)
+      yield
+        AgentMetaState(directors, agentPath, agentRunId, controllerId, controllerRunId, isUntouched)
 
 
   val snapshotObjectJsonCodec: TypedJsonCodec[Any] =

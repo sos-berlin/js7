@@ -4,13 +4,12 @@ import cats.effect.Resource.ExitCase
 import cats.effect.std.AtomicCell
 import cats.effect.{Concurrent, GenSpawn, IO, Ref, Sync, Temporal}
 import cats.syntax.applicativeError.*
-import cats.syntax.apply.*
 import cats.syntax.foldable.*
 import cats.syntax.functor.*
 import cats.syntax.option.*
 import cats.syntax.parallel.*
-import cats.{Applicative, ApplicativeError, Eq, Monoid, effect}
-import fs2.{Chunk, Pull, RaiseThrowable, Stream}
+import cats.{Applicative, ApplicativeError, Eq, Monoid}
+import fs2.{Chunk, Pull, Stream}
 import java.nio.charset.StandardCharsets.UTF_8
 import js7.base.data.ByteSequence
 import js7.base.data.ByteSequence.ops.*
@@ -42,22 +41,6 @@ object StreamExtensions:
       */
     inline def asSeqType: Seq[A] =
       chunk.asSeq
-
-    def grouped(size: Int): Iterator[Chunk[A]] =
-      if size <= 0 then
-        throw new IllegalArgumentException(s"Chunk.grouped size must be positive: $size")
-      val myGroupSize = size // size is a name in Iterator superclass, too
-      var remainder = chunk
-
-      new Iterator[Chunk[A]]:
-        def hasNext = remainder.nonEmpty
-
-        def next() =
-          if remainder.isEmpty then
-            throw new NoSuchElementException("Chunk.grouped next but !hasNext")
-          val (a, b) = remainder.splitAt(myGroupSize)
-          remainder = b
-          a
 
 
   extension (chunk: Chunk[Byte])
@@ -231,8 +214,8 @@ object StreamExtensions:
                   if nextLength < chunkSize then
                     go(next, queue ++ chunk, nextLength)
                   else
-                    val chunks = Chunk.iterator((queue ++ chunk).grouped(chunkSize))
-                    if chunks.last.size == chunkSize then
+                    val chunks = (queue ++ chunk).grouped(chunkSize)
+                    if chunks.last.get.size == chunkSize then
                       Pull.output(chunks) >> go(next, Chunk.empty, 0)
                     else
                       val nextQueue = chunks.last.get
@@ -242,14 +225,14 @@ object StreamExtensions:
                   if queueSize == 0 then
                     go(next, Chunk.empty, 0)
                   else
-                    Pull.output(Chunk.iterator(queue.grouped(chunkSize)))
+                    Pull.output(queue.grouped(chunkSize))
                       >> go(next, Chunk.empty, 0)
 
                 case None =>
                   if queueSize == 0 then
                     Pull.done
                   else
-                    Pull.output(Chunk.iterator(queue.grouped(chunkSize)))
+                    Pull.output(queue.grouped(chunkSize))
                       >> Pull.done
 
           go(timedPull, Chunk.empty, 0)
@@ -427,11 +410,6 @@ object StreamExtensions:
         .scan((seed, null.asInstanceOf[O])):
           case ((state, _), a) => f(state, a) -> a
         .drop(1) // Drop initial null dummy
-
-    def onErrorEvalTap(pf: PartialFunction[Throwable, F[Unit]])(using F: Sync[F]): Stream[F, O] =
-      stream.handleErrorWith(t =>
-        Stream.eval(pf.applyOrElse(t, _ => F.unit))
-          *> Stream.raiseError(t))
 
     def interruptWhenF[F2[x] >: F[x]](haltOnCompletion: F2[Unit])
       (using ApplicativeError[F2, Throwable])

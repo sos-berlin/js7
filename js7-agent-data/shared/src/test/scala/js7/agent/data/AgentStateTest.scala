@@ -18,13 +18,16 @@ import js7.base.utils.{Base64UUID, SimplePattern}
 import js7.base.web.Uri
 import js7.data.agent.{AgentPath, AgentRunId}
 import js7.data.calendar.{Calendar, CalendarPath}
+import js7.data.cluster.ClusterEvent.ClusterNodesAppointed
+import js7.data.cluster.{ClusterSetting, ClusterTiming}
 import js7.data.controller.{ControllerId, ControllerRunId}
 import js7.data.event.JournalEvent.{JournalEventsReleased, SnapshotTaken}
 import js7.data.event.KeyedEvent.NoKey
 import js7.data.event.{EventId, JournalId, SnapshotableState}
-import js7.data.item.BasicItemEvent.{ItemAttachedToMe, SignedItemAttachedToMe}
+import js7.data.item.BasicItemEvent.{ItemAttachedToMe, ItemDetached, SignedItemAttachedToMe}
 import js7.data.item.ItemRevision
 import js7.data.job.{JobResource, JobResourcePath}
+import js7.data.node.NodeId
 import js7.data.order.Order.{Forked, Ready}
 import js7.data.order.OrderEvent.{OrderAttachedToAgent, OrderForked}
 import js7.data.order.{Order, OrderId}
@@ -36,6 +39,7 @@ import js7.data.value.expression.Expression.{NumericConstant, expr}
 import js7.data.value.expression.{Expression, ExpressionParser}
 import js7.data.workflow.position.*
 import js7.data.workflow.position.BranchPath.syntax.*
+import js7.data.workflow.position.syntax.*
 import js7.data.workflow.{Workflow, WorkflowPath, WorkflowPathControl, WorkflowPathControlPath}
 import js7.tester.CirceJsonTester.{removeJNull, testJson, testJsonDecoder}
 
@@ -58,13 +62,15 @@ final class AgentStateTest extends OurAsyncTestSuite:
         AgentPath("AGENT"),
         AgentRunId(JournalId(UUID.fromString("00112233-4455-6677-8899-AABBCCDDEEFF"))),
         ControllerId("CONTROLLER"),
-        Some(ControllerRunId(JournalId(Base64UUID.zero)))),
+        Some(ControllerRunId(JournalId(Base64UUID.zero))),
+        isUntouched = true),
       json"""{
       "directors": [ "SUBAGENT", "BACKUP" ],
       "agentPath": "AGENT",
       "agentRunId": "ABEiM0RVZneImaq7zN3u_w",
       "controllerId": "CONTROLLER",
-      "controllerRunId": "AAAAAAAAAAAAAAAAAAAAAA"
+      "controllerRunId": "AAAAAAAAAAAAAAAAAAAAAA",
+      "isUntouched": true
     }""")
 
     testJsonDecoder(
@@ -73,7 +79,8 @@ final class AgentStateTest extends OurAsyncTestSuite:
         AgentPath("AGENT"),
         AgentRunId(JournalId(UUID.fromString("00112233-4455-6677-8899-AABBCCDDEEFF"))),
         ControllerId("CONTROLLER"),
-        Some(ControllerRunId(JournalId(Base64UUID.zero)))),
+        Some(ControllerRunId(JournalId(Base64UUID.zero))),
+        isUntouched = false),
       json"""{
       "subagentId": "SUBAGENT",
       "agentPath": "AGENT",
@@ -88,7 +95,8 @@ final class AgentStateTest extends OurAsyncTestSuite:
         AgentPath("AGENT"),
         AgentRunId(JournalId(UUID.fromString("00112233-4455-6677-8899-AABBCCDDEEFF"))),
         ControllerId("CONTROLLER"),
-        None),
+        None,
+        isUntouched = false),
       json"""{
       "agentPath": "AGENT",
       "agentRunId": "ABEiM0RVZneImaq7zN3u_w",
@@ -137,7 +145,8 @@ final class AgentStateTest extends OurAsyncTestSuite:
       AgentPath("AGENT"),
       AgentRunId(JournalId(UUID.fromString("00112233-4455-6677-8899-AABBCCDDEEFF"))),
       ControllerId("CONTROLLER"),
-      None)
+      None,
+      isUntouched = false/*because there are items and orders*/)
 
     AgentState(
       EventId(1000),
@@ -175,18 +184,18 @@ final class AgentStateTest extends OurAsyncTestSuite:
         OrderAttachedToAgent(workflow.id /: Position(0), Order.Fresh(), agentPath = AgentPath("AGENT")))
     ).orThrow
 
-  "isDedicated, isFreshlyDedicated" - {
-    "empty" in :
+  "isDedicated, isUntouched" - {
+    "empty" in:
       assert(!AgentState.empty.isDedicated)
 
-    "AgentState example" in :
+    "AgentState example" in:
       assert(agentState.isDedicated)
-      assert(!agentState.isFreshlyDedicated)
+      assert(agentState.isTouched)
 
-    "After snapshot" in :
+    "After snapshot" in:
       val afterSnapshot = AgentState.empty.applyKeyedEvent(SnapshotTaken).orThrow
       assert(!afterSnapshot.isDedicated)
-      assert(!afterSnapshot.isFreshlyDedicated)
+      assert(!afterSnapshot.isTouched)
 
     val dedicated = AgentDedicated(
       AgentPath("A"),
@@ -194,14 +203,47 @@ final class AgentStateTest extends OurAsyncTestSuite:
       AgentRunId(JournalId.random()),
       ControllerId("C"),
       Some(ControllerRunId(JournalId(Base64UUID.zero))))
-    "AgentDedicated" in :
+
+    "AgentDedicated" in:
       val dedicatedState = AgentState.empty.applyKeyedEvent(dedicated).orThrow
       assert(dedicatedState.isDedicated)
-      assert(dedicatedState.isFreshlyDedicated)
+      assert(!dedicatedState.isTouched)
+
+    lazy val dedicatedState = AgentState.empty.applyKeyedEvent(dedicated).orThrow
+
+    "Attaching an item clears isUntouched, and it is not set again" in:
+      assert(!dedicatedState.isTouched)
+      assert(!dedicatedState.applyKeyedEvent(SnapshotTaken).orThrow.isTouched)
+      val workflow = Workflow.of(WorkflowPath("WORKFLOW") ~ "1.0")
+      val attachedState = dedicatedState.applyKeyedEvent:
+        NoKey <-: ItemAttachedToMe(workflow)
+      .orThrow
+      assert(attachedState.isTouched)
+      val detached = attachedState.applyKeyedEvent:
+        NoKey <-: ItemDetached(workflow.id, AgentPath("A"))
+      .orThrow
+      assert(detached.isTouched)
+
+    "Attaching an order clears isUntouched" in:
+      val withOrder = dedicatedState.applyKeyedEvent:
+        OrderId("ORDER") <-: OrderAttachedToAgent((WorkflowPath("WORKFLOW") ~ "1.0") / Position(0), Order.Fresh(), agentPath = AgentPath("A"))
+      .orThrow
+      assert(withOrder.isTouched)
+
+    "Attaching a passive cluster node clears isUntouched" in:
+      val clusterSetting = ClusterSetting(
+        Map(NodeId.primary -> Uri("http://A"), NodeId.backup -> Uri("http://B")),
+        NodeId.primary,
+        ClusterTiming(3.s, 10.s, 3.s),
+        None)
+      val clustered = dedicatedState.applyKeyedEvent:
+        NoKey <-: ClusterNodesAppointed(clusterSetting)
+      .orThrow
+      assert(clustered.isTouched)
   }
 
   "estimatedSnapshotSize" in:
-    assert(agentState.estimatedSnapshotSize == 14/*20*/)
+    assert(agentState.estimatedSnapshotSize == 14 /*20*/)
     val n = agentState.toSnapshotStream.compile.count
     assert(n == agentState.estimatedSnapshotSize)
 
@@ -220,7 +262,8 @@ final class AgentStateTest extends OurAsyncTestSuite:
         "directors": [ "SUBAGENT" ],
         "agentPath": "AGENT",
         "agentRunId": "ABEiM0RVZneImaq7zN3u_w",
-        "controllerId": "CONTROLLER"
+        "controllerId": "CONTROLLER",
+        "isUntouched": false
       }""",
       json"""{
         "TYPE": "SubagentItemState",
@@ -400,7 +443,8 @@ final class AgentStateTest extends OurAsyncTestSuite:
       AgentPath("AGENT"),
       AgentRunId(JournalId(UUID.fromString("11111111-2222-3333-4444-555555555555"))),
       ControllerId("CONTROLLER"),
-      Some(ControllerRunId(JournalId(Base64UUID.zero))))
+      Some(ControllerRunId(JournalId(Base64UUID.zero))),
+      isUntouched = false /*because there are items and orders*/)
     agentState = agentState.applyKeyedEvent(AgentDedicated(
       meta.agentPath,
       Seq(subagentItem.id),
@@ -418,15 +462,15 @@ final class AgentStateTest extends OurAsyncTestSuite:
       .orThrow
     agentState = agentState.applyKeyedEvent(NoKey <-: SignedItemAttachedToMe(signedJobResource)).orThrow
     agentState = agentState.applyKeyedEvent(orderId <-:
-      OrderAttachedToAgent(
-        workflow.id /: Position(0), Order.Ready(), agentPath = agentPath))
+        OrderAttachedToAgent(
+          workflow.id /: Position(0), Order.Ready(), agentPath = agentPath))
       .orThrow
     agentState = agentState.applyKeyedEvent(orderId <-: OrderForked(Vector(OrderForked.Child("BRANCH", childOrderId))))
       .orThrow
     assert(agentState == AgentState(
       EventId.BeforeFirst,
       SnapshotableState.Standards.empty,
-      meta,
+      meta.copy(isUntouched = false),
       Map(
         WorkflowPathControlPath(workflow.path) -> workflowPathControl),
       Map(

@@ -286,6 +286,14 @@ final class StreamExtensionsTest extends OurAsyncTestSuite:
           yield
             assert(list.isEmpty)
 
+      "full chunk is emitted without waiting" in:
+        TestControl.executeEmbed:
+          val stream = Stream(1, 2, 3) ++ Stream.sleep_[IO](10.s) ++ Stream(4)
+          for
+            list <- stream.chunkWithin(3, 2.s).evalMap(o => IO.monotonic.map(_ -> o)).compile.toList
+          yield
+            assert(list == List(0.s -> Chunk(1, 2, 3), 10.s -> Chunk(4)))
+
       "0s" in:
         TestControl.executeEmbed:
           val stream = Stream(1, 2, 3, 4, 5, 6, 7) ++ Stream.sleep_[IO](1.s) ++ Stream(8)
@@ -442,8 +450,7 @@ final class StreamExtensionsTest extends OurAsyncTestSuite:
 
     "grouped" in:
       val chunk: Chunk[Char] = Chunk.fromString("0123456789")
-      val iterator: Iterator[Chunk[Char]] = chunk.grouped(3)
-      assert(Chunk.iterator(iterator) == Chunk(
+      assert(chunk.grouped(3) == Chunk(
         Chunk('0', '1', '2'),
         Chunk('3', '4', '5'),
         Chunk('6', '7', '8'),

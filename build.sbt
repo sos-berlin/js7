@@ -49,6 +49,7 @@ import scala.util.control.NonFatal
 import sbtcrossproject.CrossPlugin.autoImport.crossProject
 
 ThisBuild / scalaVersion := "3.10.0"
+
 // Pipelining speeds up clean builds only. With incremental compilation, the early jar
 // (target/scala-*/early/early.jar) contains only the recompiled .tasty files,
 // and dependent modules may fail to compile ("Cannot resolve reference to type ...").
@@ -72,7 +73,7 @@ val isForDevelopment                 = sys.props contains "dev"
 
 addCommandAlias("clean-all"      , "js7-tester/clean; clean")
 //addCommandAlias("clean-all"      , "js7JS/clean; js7-tester/clean; clean")
-addCommandAlias("clean-publish"  , "clean-all; $enablePipelining; build; $disablePipelining; publish-all")
+addCommandAlias("clean-publish"  , s"clean-all; $enablePipelining; build; $disablePipelining; publish-all")
 addCommandAlias("clean-build"    , s"clean-all; $enablePipelining; build; $disablePipelining")
 addCommandAlias("clean-build-only", s"clean-all; $enablePipelining; build-only; $disablePipelining")
 addCommandAlias("clean-pack"     , s"clean-all; $enablePipelining; compile-only; $disablePipelining; pack")

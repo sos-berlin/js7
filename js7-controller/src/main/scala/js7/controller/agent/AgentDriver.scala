@@ -294,27 +294,27 @@ extends Service.StoppableByRequest:
             IO.whenA(reset)(IO.defer:
               lastAgentRunId.fold(IO.unit): agentRunId =>
                 // Required only for ItemDeleted, redundant for ResetAgent
-                resetAgent(Some(agentRunId)).void)
+                resetAgent(Some(agentRunId)).handleProblem: problem =>
+                  logger.warn(s"Failed to reset Agent: $problem"))
       .productR:
         stopService
 
   def reset(force: Boolean): IO[Checked[Unit]] =
     if force then
       resetAgent(None)
-        .map(Right(_))
     else
       maybeAgentRunId.flatMap:
         case None => IO.left(AgentNotDedicatedProblem /*Nothing to reset*/)
         case Some(agentRunId) =>
           resetAgent(Some(agentRunId))
-            .map(Right(_))
 
-  private def resetAgent(agentRunId: Option[AgentRunId]): IO[Unit] =
+  private def resetAgent(agentRunId: Option[AgentRunId]): IO[Checked[Unit]] =
     logger.traceIO:
       directorDriverAllocated.get
-        .flatMap(_.fold(IO.unit):
-          _.resetAgentAndStop(agentRunId)) // Stops the directorDriver, too
-        .productR:
+        .flatMap:
+          _.fold(IO.right(())):
+            _.resetAgentAndStop(agentRunId) // Stops the directorDriver, too
+        .flatTap: _ =>
           stopService
 
   private def onEventsFetched(stampedEvents: Seq[Stamped[AnyKeyedEvent]]): IO[Unit] =
