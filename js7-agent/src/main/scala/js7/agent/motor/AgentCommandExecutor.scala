@@ -4,7 +4,6 @@ import cats.effect.std.AtomicCell
 import cats.effect.{Deferred, IO, ResourceIO}
 import cats.syntax.option.none
 import js7.agent.configuration.AgentConfiguration
-import js7.base.configutils.Configs.ConvertibleConfig
 import js7.agent.data.AgentState
 import js7.agent.data.commands.AgentCommand
 import js7.agent.data.commands.AgentCommand.Response.Accepted
@@ -15,6 +14,7 @@ import js7.agent.{CommandHandler, DirectorTermination}
 import js7.base.auth.UserId
 import js7.base.catsutils.CatsEffectExtensions.{catchAsChecked, catchIntoChecked, left, right, startAndForget}
 import js7.base.catsutils.CatsExtensions.flatMapSome
+import js7.base.configutils.Configs.ConvertibleConfig
 import js7.base.io.process.ProcessSignal.SIGKILL
 import js7.base.log.Logger.syntax.*
 import js7.base.log.log4j.Log4j
@@ -167,24 +167,28 @@ extends
     controllerRunId: ControllerRunId)
   : IO[Checked[(AgentRunId, EventId)]] =
     IO.defer:
-      // Command is idempotent until AgentState has been touched
+      // DedicateAgentDirector command is idempotent until AgentState has been touched
       val agentRunId = AgentRunId(journal.journalId)
       journal.persist: agentState =>
-        if !agentState.isDedicated
-          || agentPath == agentState.agentPath
-          && agentState.meta.directors != directors then
+        if !agentState.isDedicated then
           UserId.checked(agentPath.string).map: _ => /*used for Subagent login*/
-            val event = AgentDedicated(agentPath, directors, agentRunId,
-              controllerId, Some(controllerRunId))
+            val event =
+              AgentDedicated(agentPath, directors, agentRunId, controllerId, Some(controllerRunId))
             (NoKey <-: event) :: Nil
         else if agentPath != agentState.agentPath then
           Left(AgentPathMismatchProblem(agentPath, agentState.agentPath))
         else if controllerId != agentState.meta.controllerId then
           Left(AgentWrongControllerProblem(controllerId, agentState.meta.controllerId))
-        else if !agentState.isFreshlyDedicated
-          && !agentState.meta.controllerRunId.contains(controllerRunId) then
+        else if agentState.isTouched
+          || agentState.meta.controllerRunId.exists(_ != controllerRunId) then
+          // Used (an item or order was attached), or dedicated to another ControllerRunId:
+          // Refused, also when the request is an idempotent retry.
           Left(AgentAlreadyDedicatedProblem)
+        else if agentState.meta.directors != directors then
+          // Changing the directors of a dedicated Agent is not allowed
+          Left(Problem.pure("Dedicated Agent cannot change its directors"))
         else
+          // Idempotent retry of AgentCommand.DedicateAgentDirector
           Right(Nil)
       .flatMapT: persisted =>
         IO.defer:
@@ -198,7 +202,7 @@ extends
               .map(Right(_))
 
   private def reset(cmd: Reset, meta: CommandMeta): IO[Checked[Accepted]] =
-    cmd.agentRunId.fold(Checked.unit)(checkAgentRunId(_)) match
+    cmd.agentRunId.fold(Checked.unit)(checkAgentRunId) match
       //? case Left(AgentNotDedicatedProblem) => IO.right(Accepted)
       case Left(problem) => IO.left(problem)
       case Right(()) =>
