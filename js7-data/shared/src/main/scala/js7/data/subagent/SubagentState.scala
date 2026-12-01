@@ -1,5 +1,6 @@
 package js7.data.subagent
 
+import js7.base.io.https.CertificateWithRole
 import js7.base.problem.Checked
 import js7.base.utils.ScalaUtils.syntax.RichPartialFunction
 import js7.data.event.JournalEvent.Heartbeat
@@ -9,7 +10,7 @@ import js7.data.event.{Event, EventId, ItemContainer, JournaledState, KeyedEvent
 import js7.data.item.{InventoryItem, InventoryItemKey}
 import js7.data.job.{JobKey, JobResource, JobResourcePath}
 import js7.data.order.OrderEvent.{OrderProcessed, OrderStdWritten, OrderStderrWritten, OrderStdoutWritten}
-import js7.data.subagent.SubagentEvent.{SubagentItemAttached, SubagentShutdown, SubagentShutdownStarted}
+import js7.data.subagent.SubagentEvent.{SubagentCertificateAdded, SubagentCertificateRemoved, SubagentItemAttached, SubagentShutdown, SubagentShutdownStarted}
 import js7.data.system.ServerMeteringEvent
 import js7.data.workflow.position.WorkflowPosition
 import js7.data.workflow.{Workflow, WorkflowId}
@@ -18,7 +19,9 @@ import scala.collection.{MapView, View}
 final case class SubagentState(
   eventId: EventId,
   idToWorkflow: Map[WorkflowId, Workflow],
-  pathToJobResource: Map[JobResourcePath, JobResource])
+  pathToJobResource: Map[JobResourcePath, JobResource],
+  /** The Subagent's own TLS certificates, as emitted by SubagentCertificateAdded/Removed. */
+  certificates: Set[CertificateWithRole] = Set.empty)
 extends JournaledState[SubagentState], ItemContainer:
 
   def companion: SubagentState.type = SubagentState
@@ -28,6 +31,9 @@ extends JournaledState[SubagentState], ItemContainer:
 
   def applyKeyedEvent(keyedEvent: KeyedEvent[Event]): Checked[SubagentState] =
     keyedEvent match
+      case KeyedEvent(_, _: OrderStdWritten | _: OrderProcessed) => // frequent events first
+        Right(this)
+
       case KeyedEvent(_: NoKey, SubagentItemAttached(workflow: Workflow)) =>
         Right(copy(
           idToWorkflow = idToWorkflow + (workflow.id -> workflow)))
@@ -36,8 +42,16 @@ extends JournaledState[SubagentState], ItemContainer:
         Right(copy(
           pathToJobResource = pathToJobResource + (jobResource.path -> jobResource)))
 
-      case KeyedEvent(_, _: OrderProcessed | _: OrderStdWritten |
-                         _: SubagentShutdownStarted | _: SubagentShutdown) =>
+      case KeyedEvent(_: NoKey, SubagentCertificateAdded(role, certificate)) =>
+        Right(copy(
+          certificates = certificates + CertificateWithRole(certificate, role)))
+
+      case KeyedEvent(_: NoKey, SubagentCertificateRemoved(role, fingerprint)) =>
+        Right(copy(
+          certificates = certificates.filterNot: o =>
+            o.role == role && o.fingerprint == fingerprint))
+
+      case KeyedEvent(_, _: SubagentShutdownStarted | _: SubagentShutdown) =>
         Right(this)
 
       case _ => eventNotApplicable(keyedEvent)
