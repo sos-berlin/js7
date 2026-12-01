@@ -5,6 +5,7 @@ import js7.base.io.{SeekableInputStream, SeekableOutputStream}
 import js7.base.log.Logger
 import js7.base.log.reader.LogIndexConf
 import js7.base.log.reader.recompressors.Recompressor
+import js7.base.utils.Atomic
 import js7.base.utils.Tests.isTest
 import js7.service.lz4.Lz4InputStream
 import js7.service.lz4.Lz4Recompressor.*
@@ -21,6 +22,9 @@ extends
     () => LZ4Factory.fastestJavaInstance.fastCompressor(),
     () => LZ4Factory.fastestJavaInstance.fastDecompressor(),
     "lz4")
+
+  if !used.getAndSet(true) then
+    logger.info("Using LZ4 compression")
 
   override def isFast = true
 
@@ -45,8 +49,7 @@ extends
 private object Lz4Recompressor:
 
   private val logger = Logger[this.type]
-
-  logger.info("Using LZ4 compression")
+  private val used = Atomic(false)
 
   // Don't use FastestLz4 in tests
   private val FastestLz4 = Lz4Recompressor(
