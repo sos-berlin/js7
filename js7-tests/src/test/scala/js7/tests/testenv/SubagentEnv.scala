@@ -65,11 +65,15 @@ trait SubagentEnv extends ProgramEnv:
          |""".stripMargin
     privateConf ++= s"""
      |js7.web.server.auth.https-client-authentication = $mutualHttps
-     |js7.web.https.keystore {
-     |  store-password = "jobscheduler"
-     |  key-password = "jobscheduler"
-     |}
      |""".stripMargin
+    if provideHttpsCertificate then
+      // Configure a keystore only if its file exists. Otherwise, the start would fail.
+      privateConf ++= """
+       |js7.web.https.keystore {
+       |  store-password = "jobscheduler"
+       |  key-password = "jobscheduler"
+       |}
+       |""".stripMargin
 
   override def onInitialize(): Unit =
     super.onInitialize()

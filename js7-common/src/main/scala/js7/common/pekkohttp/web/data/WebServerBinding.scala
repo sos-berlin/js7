@@ -78,7 +78,7 @@ object WebServerBinding:
       keyStoreRef +: trustStoreRefs
 
     def httpsConfig: HttpsConfig =
-      HttpsConfig(Some(keyStoreRef), trustStoreRefs)
+      HttpsConfig(keyStoreRef = Some(keyStoreRef), trustStoreRefs = trustStoreRefs)
 
     //override def toString = super.toString +
     //  s" ($keyStoreRef, " + (trustStoreRefs.map(_.toString).mkString(", ")) + ")"

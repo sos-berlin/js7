@@ -49,13 +49,17 @@ extends SubagentEnv, ProgramEnv.WithFileJournal:
   override protected lazy val ownConfig =
     config"""
       js7.web.server.auth.https-client-authentication = $mutualHttps
-      js7.web.https.keystore {
-        store-password = "jobscheduler"
-        key-password = "jobscheduler"
-      }"""
-      .withFallback(
+    """
+      .withFallback:
+        // Configure a keystore only if its file exists. Otherwise, the start would fail.
+        configIf(provideHttpsCertificate,
+          config"""
+            js7.web.https.keystore.store-password = "jobscheduler"
+            js7.web.https.keystore.key-password = "jobscheduler"
+          """)
+      .withFallback:
         configIf(isClusterBackup,
-          config"""js7.journal.cluster.node.is-backup = yes"""))
+          config"""js7.journal.cluster.node.is-backup = yes""")
       .withFallback(super.ownConfig)
 
   final val controllerPassword = SecretString(s"$agentPath-PASSWORD")
@@ -82,10 +86,6 @@ extends SubagentEnv, ProgramEnv.WithFileJournal:
      |  }
      |}
      |js7.web.server.auth.https-client-authentication = $mutualHttps
-     |js7.web.https.keystore {
-     |  store-password = "jobscheduler"
-     |  key-password = "jobscheduler"
-     |}
      |""".stripMargin
 
     for otherSubagentId <- otherSubagentIds.toList do

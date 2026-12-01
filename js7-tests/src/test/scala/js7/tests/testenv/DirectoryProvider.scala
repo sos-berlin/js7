@@ -500,8 +500,8 @@ object DirectoryProvider:
       ExportedControllerTrustStoreRef.url,
       SecretString("jobscheduler")))
   lazy val controllerClientHttpsConfig = HttpsConfig(
-    Some(controllerClientKeyStoreRef),
-    Seq(ExportedControllerTrustStoreRef))
+    clientKeyStoreRef = Some(controllerClientKeyStoreRef),
+    trustStoreRefs = Seq(ExportedControllerTrustStoreRef))
 
   /* Following resources have been generated with the command line:
      js7-common/src/main/resources/js7/common/pekkohttp/https/generate-self-signed-ssl-certificate-test-keystore.sh \

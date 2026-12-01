@@ -10,7 +10,6 @@ import js7.base.log.Logger
 import js7.base.problem.Checked.Ops
 import js7.base.problem.{Checked, Problem}
 import js7.common.commandline.CommandLineArguments
-import js7.common.configuration.CommonConfiguration.*
 import js7.common.internet.IP.StringToServerInetSocketAddress
 import js7.common.pekkohttp.web.data.{WebServerBinding, WebServerPort}
 
@@ -25,17 +24,8 @@ trait CommonConfiguration extends WebServerBinding.HasLocalUris, BasicConfigurat
 
   def webServerPorts: Seq[WebServerPort]
 
-  lazy val httpsConfig: HttpsConfig =
-    HttpsConfig(
-      keyStoreRef =
-        locally:
-          if config.hasPath("js7.web.https.client-keystore") then
-            KeyStoreRef.fromSubconfig(config.getConfig("js7.web.https.client-keystore"),
-              defaultFile = configDirectory.resolve("private/https-client-keystore.p12"))
-          else
-            keyStoreRef
-        .problemToNone(problem => logger.debug(s"No keystore: $problem")),
-      trustStoreRefs)
+  final lazy val httpsConfig: HttpsConfig =
+    HttpsConfig.fromConfig(config, configDirectory)
 
   final lazy val trustStoreRefs: Seq[TrustStoreRef] =
     TrustStoreRef.fromConfig(config)

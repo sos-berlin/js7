@@ -19,4 +19,4 @@ object JHttpsConfig:
     @Nonnull keyStoreFile: Optional[KeyStoreRef],
     @Nonnull trustStoreRefs: java.util.List[TrustStoreRef])
   : HttpsConfig =
-    HttpsConfig(keyStoreFile.toScala, trustStoreRefs.asScala.toSeq)
+    HttpsConfig(clientKeyStoreRef = keyStoreFile.toScala, trustStoreRefs = trustStoreRefs.asScala.toSeq)

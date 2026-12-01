@@ -8,6 +8,7 @@ import js7.base.crypt.x509.X509Cert
 import js7.base.data.ByteArray
 import js7.base.data.ByteSequence.ops.*
 import js7.base.generic.SecretString
+import js7.base.io.https.CertificateRole.{Client, Server, Trusted}
 import js7.base.log.Logger
 import js7.base.utils.AutoClosing.*
 import js7.base.utils.ScalaUtils.syntax.*
@@ -48,18 +49,77 @@ object Https:
       engine.setNeedClientAuth(true)
     engine
 
+  /** The SSLContext for outgoing connections. */
   def loadSSLContext(conf: HttpsConfig): SSLContext =
-    val keyManagers = conf.keyStoreRef.fold(Array.empty[KeyManager])(keyStoreRefToKeyManagers)
-    val trustManagers = trustStoreRefToKeyManagers(conf.trustStoreRefs)
-    val sslContext = SSLContext.getInstance("TLS")
-    sslContext.init(
-      keyManagers,
-      Array(CompositeX509TrustManager(trustManagers)),
-      null)
-    sslContext
+    load(conf).sslContext
 
-  private def keyStoreRefToKeyManagers(ref: KeyStoreRef): Array[KeyManager] =
-    val keyStore = loadKeyStore(ref, "private")
+  /** The SSLContexts and the certificates of the key stores and the trust stores.
+    *
+    * @param sslContext for outgoing connections, with the client key store.
+    * @param serverSSLContext for incoming connections, with the server key store.
+    *                         The same instance as `sslContext` if both use the same key store.
+    * @param certificates the public certificates (no private keys) with their roles. For a key
+    *                     store, these are the certificate chains of the private key entries
+    *                     (restricted to the alias, if configured), for a trust store the trusted
+    *                     certificates. If the client and the server use the same key store, its
+    *                     certificates have both roles. */
+  final case class Loaded(
+    sslContext: SSLContext,
+    serverSSLContext: SSLContext,
+    certificates: Set[CertificateWithRole])
+
+  def load(conf: HttpsConfig): Loaded =
+    val clientKeyStore = conf.clientKeyStoreRef.map(ref => ref -> loadKeyStore(ref, "private"))
+    val serverKeyStore = conf.serverKeyStoreRef.map: ref =>
+      clientKeyStore.filter(_._1 == ref)  // Load a shared key store only once
+        .getOrElse(ref -> loadKeyStore(ref, "private"))
+    val trustStores = conf.trustStoreRefs.map(ref => loadKeyStore(ref, "trust"))
+    val trustManagers = trustStoresToTrustManagers(trustStores)
+
+    def newSSLContext(keyStore: Option[(KeyStoreRef, KeyStore)]): SSLContext =
+      val sslContext = SSLContext.getInstance("TLS")
+      sslContext.init(
+        keyStore.fold(Array.empty[KeyManager])(keyStoreToKeyManagers),
+        Array(CompositeX509TrustManager(trustManagers)),
+        null)
+      sslContext
+
+    val sslContext = newSSLContext(clientKeyStore)
+    val serverSSLContext =
+      if serverKeyStore.map(_._1) == clientKeyStore.map(_._1) then
+        sslContext
+      else
+        newSSLContext(serverKeyStore)
+
+    def keyStoreCertificates(role: CertificateRole, keyStore: Option[(KeyStoreRef, KeyStore)]) =
+      keyStore.toVector.flatMap: (ref, keyStore) =>
+        chainsOfKeyEntries(keyStore, ref.alias).map(CertificateWithRole(_, role))
+
+    val certificates =
+      keyStoreCertificates(Server, serverKeyStore) ++
+        keyStoreCertificates(Client, clientKeyStore) ++
+        trustStores.flatMap: trustStore =>
+          trustedCertificates(trustStore).map(CertificateWithRole(_, Trusted))
+
+    Loaded(sslContext, serverSSLContext, certificates.toSet)
+
+  /** The certificate chains (the own certificate first) of the private key entries. */
+  private def chainsOfKeyEntries(keyStore: KeyStore, onlyAlias: Option[String])
+  : Vector[X509Cert] =
+    keyStore.aliases.asScala.toVector
+      .filter(alias => onlyAlias.forall(_ == alias) && keyStore.isKeyEntry(alias))
+      .flatMap(alias => Option(keyStore.getCertificateChain(alias)).toVector.flatten)
+      .collect:
+        case cert: X509Certificate => X509Cert(cert)
+
+  private def trustedCertificates(keyStore: KeyStore): Vector[X509Cert] =
+    keyStore.aliases.asScala.toVector
+      .filter(keyStore.isCertificateEntry)
+      .flatMap(alias => Option(keyStore.getCertificate(alias)))
+      .collect:
+        case cert: X509Certificate => X509Cert(cert)
+
+  private def keyStoreToKeyManagers(ref: KeyStoreRef, keyStore: KeyStore): Array[KeyManager] =
     for a <- ref.alias do if !keyStore.containsAlias(a) then throw new IllegalArgumentException(
       s"Unknown alias=$a for $ref - known aliases: ${keyStore.aliases.asScala.mkString(", ")}")
     val factory = KeyManagerFactory.getInstance(algorithm)
@@ -78,10 +138,10 @@ object Https:
             val alias = alias
         case o => o
 
-  private def trustStoreRefToKeyManagers(trustStoreRefs: Seq[TrustStoreRef]): Seq[X509TrustManager] =
-    trustStoreRefs.flatMap: trustStoreRef =>
+  private def trustStoresToTrustManagers(trustStores: Seq[KeyStore]): Seq[X509TrustManager] =
+    trustStores.flatMap: trustStore =>
       val factory = TrustManagerFactory.getInstance(algorithm)
-      factory.init(loadKeyStore(trustStoreRef, "trust"))
+      factory.init(trustStore)
       factory.getTrustManagers
     .collect:
       case o: X509TrustManager => Some(o)

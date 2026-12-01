@@ -113,7 +113,7 @@ trait PekkoHttpClient extends AutoCloseable, HttpClient, HasIsIgnorableStackTrac
   protected def httpsConfig: HttpsConfig
 
   private lazy val httpsConnectionContext =
-    if httpsConfig.keyStoreRef.isEmpty && httpsConfig.trustStoreRefs.isEmpty then
+    if httpsConfig.isEmpty then
       http.defaultClientHttpsContext
     else
       ConnectionContext.httpsClient(loadSSLContext(httpsConfig))
