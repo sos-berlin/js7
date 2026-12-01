@@ -36,7 +36,7 @@ final case class ClusterConf(
   def isPrimary: Boolean =
     !isBackup
 
-  def js7ServerId: Js7ServerId =
+  def js7ServerId: Js7ServerId.Controller =
     if isBackup then
       Js7ServerId.Controller.Backup
     else

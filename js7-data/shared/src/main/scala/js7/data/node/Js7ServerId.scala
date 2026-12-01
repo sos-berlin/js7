@@ -36,7 +36,10 @@ object Js7ServerId:
   case object Provider extends Js7ServerId
 
 
-  sealed trait Controller extends Js7ServerId:
+  /** Server of the JobScheduler Engine (not Proxy, not Provider). */
+  sealed trait EngineServerId extends Js7ServerId
+
+  sealed trait Controller extends EngineServerId:
     def nodeId: NodeId
 
   object Controller:
@@ -48,8 +51,13 @@ object Js7ServerId:
       val nodeId = NodeId.backup
       override def toString = "Controller/secondary" // "secondary" sorts after "primary"
 
+    def apply(isBackup: Boolean): Controller =
+      if isBackup then
+        Backup
+      else
+        Primary
 
-  final case class Subagent(subagentId: SubagentId) extends Js7ServerId:
+  final case class Subagent(subagentId: SubagentId) extends EngineServerId:
     override def toString = subagentId.toString
 
   object Subagent:
