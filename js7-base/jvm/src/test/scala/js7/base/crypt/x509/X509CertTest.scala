@@ -1,5 +1,7 @@
 package js7.base.crypt.x509
 
+import io.circe.Json
+import java.nio.file.Path
 import js7.base.auth.DistinguishedName
 import js7.base.crypt.SignerId
 import js7.base.crypt.x509.Openssl.openssl
@@ -10,6 +12,7 @@ import js7.base.io.process.Processes.runProcess
 import js7.base.problem.Checked.*
 import js7.base.test.OurAsyncTestSuite
 import js7.base.time.Timestamp
+import js7.tester.CirceJsonTester.testJson
 import scala.util.Random
 
 final class X509CertTest extends OurAsyncTestSuite:
@@ -25,6 +28,28 @@ final class X509CertTest extends OurAsyncTestSuite:
       assert(cert.signersDistinguishedName == DistinguishedName("CN=TESTER, L=Berlin"))
       assert(cert.signersDistinguishedName == DistinguishedName("CN = TESTER ,  L = Berlin "))
       assert(cert.signersDistinguishedName != DistinguishedName("CN=Alien, L=Berlin"))
+
+  "toPem is the PEM text as written by openssl" in:
+    withTemporaryDirectory("X509CertTest-"): dir =>
+      val certificateFile = generateCertificateFile(dir)
+      val cert = X509Cert.fromPem(certificateFile.contentString, Some(Timestamp.now)).orThrow
+      assert(cert.toPem == certificateFile.contentString)
+      assert(X509Cert.fromPem(cert.toPem, checkExpiry = None) == Right(cert))
+
+  "JSON is the PEM text" in:
+    withTemporaryDirectory("X509CertTest-"): dir =>
+      val certificateFile = generateCertificateFile(dir)
+      val cert = X509Cert.fromPem(certificateFile.contentString, Some(Timestamp.now)).orThrow
+      testJson[X509Cert](cert, Json.fromString(certificateFile.contentString))
+
+  "sha256Fingerprint is the SHA-256 digest of the DER encoding, as openssl shows it" in:
+    withTemporaryDirectory("X509CertTest-"): dir =>
+      val certificateFile = generateCertificateFile(dir)
+      val cert = X509Cert.fromPem(certificateFile.contentString, Some(Timestamp.now)).orThrow
+      val opensslOutput = runProcess(
+        s"$openssl x509 -noout -fingerprint -sha256 -in '$certificateFile'")
+      val expected = opensslOutput.trim.split('=').last.filterNot(_ == ':').toLowerCase
+      assert(cert.sha256Fingerprint.string == expected)
 
   "removeDuplicates" in:
     def dn(name: String) = DistinguishedName(name)
@@ -61,6 +86,15 @@ final class X509CertTest extends OurAsyncTestSuite:
 
 
 object X509CertTest:
+
+  /** Generates a self-signed certificate with openssl in `dir` and returns its PEM file. */
+  def generateCertificateFile(dir: Path): Path =
+    val privateKeyFile = dir / "signer.key"
+    val certificateFile = dir / "signer.crt"
+    runProcess(s"$openssl req -x509 -newkey rsa:1024 -sha512 -days 1 -nodes -subj '/L=Berlin/CN=TESTER' " +
+      s"-keyout '$privateKeyFile' -out '$certificateFile'")
+    certificateFile
+
 
   private final case class TestCert(
     signersDistinguishedName: DistinguishedName,

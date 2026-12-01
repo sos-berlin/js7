@@ -1,5 +1,6 @@
 package js7.base.auth
 
+import io.circe.{Codec, Decoder, Encoder}
 import javax.security.auth.x500.X500Principal
 import js7.base.convert.As
 import js7.base.generic.GenericString.EmptyStringProblem
@@ -31,6 +32,13 @@ object DistinguishedName:
         case Failure(t: IllegalArgumentException) => Left(Problem(s"Invalid Distinguished Name - ${t.getMessage}"))
         case Failure(t) => throw t
         case Success(principal) => Right(new DistinguishedName(principal))
+
+  given Ordering[DistinguishedName] = Ordering.by(_.string)
+
+  given Codec[DistinguishedName] =
+    Codec.from(
+      Decoder.decodeString.emap(checked(_).left.map(_.toString)),
+      Encoder.encodeString.contramap(_.string))
 
   implicit val GenericStringAsString: As[String, DistinguishedName] =
     As(apply)

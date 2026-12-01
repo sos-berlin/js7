@@ -1,7 +1,9 @@
 package js7.base.crypt.x509
 
+import io.circe.{Codec, Decoder, Encoder}
 import java.security.MessageDigest
 import java.security.cert.{CertificateFactory, X509Certificate}
+import java.util.{Base64, HexFormat}
 import js7.base.auth.{DistinguishedName, Pem}
 import js7.base.crypt.SignerId
 import js7.base.crypt.x509.X509Cert.*
@@ -17,7 +19,7 @@ import js7.base.utils.ScalaUtils.syntax.*
 import org.jetbrains.annotations.TestOnly
 import scala.jdk.CollectionConverters.*
 
-private[x509] final case class X509Cert(x509Certificate: X509Certificate)
+final case class X509Cert(x509Certificate: X509Certificate)
 extends X509CertInterface:
 
   import x509Certificate.*
@@ -32,7 +34,13 @@ extends X509CertInterface:
     md.update(getEncoded)
     ByteArray(md.digest)
 
-  lazy val isCA =
+  /** Identifies the certificate. */
+  lazy val sha256Fingerprint: CertificateFingerprint =
+    val md = MessageDigest.getInstance("SHA-256")
+    md.update(getEncoded)
+    CertificateFingerprint.mayThrow(HexFormat.of.formatHex(md.digest))
+
+  lazy val isCA: Boolean =
     containsCA(getCriticalExtensionOIDs) ||
       containsCA(getNonCriticalExtensionOIDs)
 
@@ -44,6 +52,12 @@ extends X509CertInterface:
 
   private def containsCA(strings: java.util.Set[String] | Null) =
     nullToNone(strings).fold(false)(_.contains(MayActAsCA))
+
+  /** Standard PEM (RFC 7468) as written by openssl: Base64 lines of 64 characters, LF. */
+  def toPem: String =
+    "-----BEGIN CERTIFICATE-----\n" +
+      Base64.getEncoder.encodeToString(getEncoded).grouped(64).mkString("\n") +
+      "\n-----END CERTIFICATE-----\n"
 
   def toLongString =
     "X.509 certificate " +
@@ -85,6 +99,16 @@ object X509Cert:
         // throws CertificateExpiredException or CertificateNotYetValidException
         certificate.checkValidity(ts.toJavaUtilDate)
       X509Cert(certificate)
+
+  /** JSON representation is the PEM encoded certificate (DER encoded, Base64).
+    * <p>
+    * The certificate's validity period is not checked when decoding,
+    * because recovering a journal must succeed even with expired certificates. */
+  given Codec[X509Cert] =
+    Codec.from(
+      Decoder.decodeString.emap: pem =>
+        fromPem(pem, checkExpiry = None).left.map(_.toString),
+      Encoder.encodeString.contramap(_.toPem))
 
   /** Remove X509Cert with duplicate DN, keep the currently valid one. */
   def removeDuplicates[A <: X509CertInterface](certs: Seq[A], timestamp: Timestamp): Seq[A] =
