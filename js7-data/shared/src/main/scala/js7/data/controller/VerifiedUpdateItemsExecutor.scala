@@ -20,6 +20,8 @@ import js7.data.item.VersionedEvent.{VersionedItemChanged, VersionedItemRemoved}
 import js7.data.item.{BasicItemEvent, InventoryItem, InventoryItemEvent, InventoryItemPath, ItemRevision, SignableSimpleItem, SimpleItemPath, UnsignedSimpleItem, VersionedEvent, VersionedItemPath}
 import js7.data.plan.PlanEvent.PlanDeleted
 import js7.data.plan.{PlanSchemaId, PlanSchemaState}
+import js7.data.server.{ServerSetting, ServerSettingPath, ServerSettingState}
+import js7.data.subagent.{SubagentId, SubagentItem}
 import js7.data.workflow.{Workflow, WorkflowControl, WorkflowControlId, WorkflowId, WorkflowPath, WorkflowPathControl, WorkflowPathControlPath}
 import scala.collection.View
 
@@ -110,7 +112,8 @@ object VerifiedUpdateItemsExecutor:
                   simpleItemDeletionEvents(_, deletedAgents, controllerState)
                 .map: events =>
                   events.flatten ++
-                    (signedEvents ++ unsignedEvents).map(NoKey <-: _)
+                    (signedEvents ++ unsignedEvents).flatMap:
+                      withServerSettingEvent(_, controllerState)
           .flatten
           .map(_.view)
 
@@ -173,6 +176,8 @@ object VerifiedUpdateItemsExecutor:
     : Checked[UnsignedSimpleItemAddedOrChanged] =
       if item.itemRevision.isDefined then
         Left(Problem.pure("ItemRevision is not accepted here"))
+      else if item.isInstanceOf[ServerSetting] then
+        Left(ServerSettingIsManagedByControllerProblem)
       else
         checkItem.getOrElse(item, Checked.unit).flatMap: _ =>
           controllerState.pathToSimpleItem.get(item.key) match
@@ -206,15 +211,38 @@ object VerifiedUpdateItemsExecutor:
                 controllerState.detach(path)
               .map(NoKey <-: _)
 
+        case _: ServerSettingPath =>
+          Left(ServerSettingIsManagedByControllerProblem)
+
         case planSchemaId: PlanSchemaId =>
           controllerState.keyTo(PlanSchemaState).checked(planSchemaId)
             .flatMap(_.checkIsDeletable)
             .as:
               View.Single(NoKey <-: ItemDeleted(path))
 
+        case subagentId: SubagentId
+          if controllerState.keyTo(ServerSettingState)
+            .contains(ServerSettingPath.subagent(subagentId)) =>
+          // The ServerSetting is deleted immediately before the SubagentItem
+          Right(View(
+            NoKey <-: ItemDeleted(ServerSettingPath.subagent(subagentId)),
+            NoKey <-: ItemDeleted(subagentId)))
+
         case _ =>
           Right(View.Single:
             ItemDeleted(path))
+
+    /** The ServerSetting is added immediately after the SubagentItem. */
+    def withServerSettingEvent(event: InventoryItemEvent, controllerState: ControllerState)
+    : List[KeyedEvent[InventoryItemEvent]] =
+      val serverSettingAdded = event match
+        case UnsignedSimpleItemAdded(subagentItem: SubagentItem) =>
+          val path = ServerSettingPath.subagent(subagentItem.id)
+          (!controllerState.keyTo(ServerSettingState).contains(path)).thenList:
+            NoKey <-: UnsignedSimpleItemAdded(ServerSetting.initial(path))
+        case _ =>
+          Nil
+      (NoKey <-: event) :: serverSettingAdded
 
     // If the deleted Item (a SubagentItem) is attached only to deleted Agents,
     // then we delete the Item without detaching.
@@ -229,6 +257,9 @@ object VerifiedUpdateItemsExecutor:
 
     result
   end execute
+
+  private val ServerSettingIsManagedByControllerProblem =
+    Problem.pure("A ServerSetting is managed by the Controller and cannot be added, changed or deleted")
 
   private def deleteRemovedVersionedItem(path: VersionedItemPath, controllerState: ControllerState)
   : Option[KeyedEvent[ItemDeleted]] =

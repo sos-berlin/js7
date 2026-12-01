@@ -20,6 +20,7 @@ import js7.data.event.{Event, EventCalc, EventCalcCtx, EventColl, KeyedEvent, No
 import js7.data.execution.workflow.OrderEventSource
 import js7.data.item.BasicItemEvent.{ItemAttachable, ItemAttachedStateEvent, ItemDeleted, ItemDetachable, ItemDetached}
 import js7.data.item.ItemAttachedState.{Attachable, Attached, Detachable}
+import js7.data.item.UnsignedSimpleItemEvent.UnsignedSimpleItemAdded
 import js7.data.item.VersionedEvent.VersionedItemEvent
 import js7.data.item.{InventoryItem, InventoryItemEvent, InventoryItemKey, SimpleItemPath}
 import js7.data.job.JobResource
@@ -29,13 +30,15 @@ import js7.data.orderwatch.ExternalOrderKey
 import js7.data.orderwatch.OrderWatchEvent.ExternalOrderRejected
 import js7.data.state.EngineEventColl.extensions.order
 import js7.data.state.EngineStateExtensions.keyedEventToPendingOrderIds
-import js7.data.subagent.SubagentItemState
+import js7.data.subagent.{SubagentId, SubagentItemState}
 import js7.data.subagent.SubagentItemStateEvent.SubagentReset
 import js7.data.value.expression.scopes.NowScope
+import js7.data.server.{ServerSetting, ServerSettingPath, ServerSettingState}
 import js7.data.workflow.WorkflowControlId.syntax.*
 import js7.data.workflow.position.BranchPath.syntax.*
 import js7.data.workflow.position.{BranchPath, Position, PositionOrLabel}
 import js7.data.workflow.{Workflow, WorkflowControl, WorkflowControlId, WorkflowId, WorkflowPathControl, WorkflowPathControlPath}
+import scala.collection.immutable.ListSet
 import scala.collection.{View, mutable}
 import scala.language.implicitConversions
 
@@ -320,9 +323,11 @@ object ControllerStateExecutor:
 
               case _ =>
                 false
-            .map: itemKey =>
-              NoKey <-: ItemDeleted(itemKey)
-            .toSet
+            .flatMap: itemKey =>
+              // The ServerSetting is deleted immediately before the SubagentItem
+              serverSettingDeletion(coll.aggregate, itemKey).toVector :+
+                (NoKey <-: ItemDeleted(itemKey))
+            .to(ListSet) // Remove duplicates but keep order
         coll <- coll:
           detachedItems.view
             .filterNot(coll.aggregate.keyToItem.contains)
@@ -365,11 +370,43 @@ object ControllerStateExecutor:
               case _ =>
                 Nil
         coll <- coll:
+          touchedItemKeys.view
+            .collect:
+              case subagentId: SubagentId => subagentId
+            .flatMap:
+              subagentToServerSettingEvent(coll.aggregate, _)
+        coll <- coll:
           nextOrderEvents(touchedOrderIds)
         coll <- coll:
           nextOrderWatchOrderEvents(coll.aggregate, coll.timestamp)
       yield
         coll
+
+  private def serverSettingDeletion(controllerState: ControllerState, itemKey: InventoryItemKey)
+  : Option[KeyedEvent[ItemDeleted]] =
+    itemKey match
+      case subagentId: SubagentId =>
+        val path = ServerSettingPath.subagent(subagentId)
+        controllerState.keyTo(ServerSettingState).contains(path) ?
+          (NoKey <-: ItemDeleted(path))
+      case _ =>
+        None
+
+  /** Adds or deletes the ServerSetting along with the SubagentItem. */
+  private def subagentToServerSettingEvent(controllerState: ControllerState, subagentId: SubagentId)
+  : Option[KeyedEvent[InventoryItemEvent]] =
+    val path = ServerSettingPath.subagent(subagentId)
+    val hasSubagentItem = controllerState.keyTo(SubagentItemState).contains(subagentId)
+    val hasServerSetting = controllerState.keyTo(ServerSettingState).contains(path)
+    // Normally, the ServerSetting is added and deleted immediately after or before the
+    // SubagentItem, by VerifiedUpdateItemsExecutor and touchedThingsToSubsequentEvents.
+    // This catches other cases, for example a SubagentItem implicitly added with an AgentRef.
+    if hasSubagentItem && !hasServerSetting then
+      Some(NoKey <-: UnsignedSimpleItemAdded(ServerSetting.initial(path)))
+    else if !hasSubagentItem && hasServerSetting then
+      Some(NoKey <-: ItemDeleted(path))
+    else
+      None
 
   private def nextItemAttachedStateEvents(itemKeys: Iterable[InventoryItemKey])
   : EventCalc[ControllerState, ItemAttachedStateEvent] =

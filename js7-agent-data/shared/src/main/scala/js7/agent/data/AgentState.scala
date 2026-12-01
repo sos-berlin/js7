@@ -31,6 +31,7 @@ import js7.data.node.{NodeId, NodeName}
 import js7.data.order.OrderEvent.OrderAttachedToAgent
 import js7.data.order.{Order, OrderEvent, OrderId}
 import js7.data.orderwatch.{FileWatch, OrderWatchEvent, OrderWatchPath}
+import js7.data.server.{ServerSettingEvent, ServerSettingPath}
 import js7.data.state.{EngineState, EngineStateStatistics, EngineState_}
 import js7.data.subagent.SubagentItemStateEvent.{SubagentShutdown, SubagentShutdownV7}
 import js7.data.subagent.{SubagentBundle, SubagentBundleId, SubagentBundleState, SubagentDirectorState, SubagentId, SubagentItem, SubagentItemState, SubagentItemStateEvent}
@@ -264,6 +265,10 @@ extends
                   subagentItemState.copy(isDetaching = true)))
 
           case _ => applyStandardEvent(keyedEvent)
+
+      case KeyedEvent(_: ServerSettingPath, _: ServerSettingEvent) =>
+        // The Director only passes the Subagents' ServerSettingEvents to the Controller
+        Right(this)
 
       case KeyedEvent(subagentId: SubagentId, event: SubagentItemStateEvent) =>
         event match
@@ -524,4 +529,5 @@ extends
       KeyedSubtype[AgentEvent],
       KeyedSubtype[InventoryItemEvent],
       KeyedSubtype[OrderWatchEvent],
+      KeyedSubtype[ServerSettingEvent],
       KeyedSubtype.singleEvent[ServerMeteringEvent])

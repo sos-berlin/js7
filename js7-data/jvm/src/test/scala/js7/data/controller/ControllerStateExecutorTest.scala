@@ -25,6 +25,7 @@ import js7.data.lock.{Lock, LockPath}
 import js7.data.order.OrderEvent.{LockDemand, OrderAdded, OrderAttachable, OrderAttached, OrderCancelled, OrderDeleted, OrderDetachable, OrderDetached, OrderFinished, OrderLocksAcquired, OrderMoved, OrderStarted}
 import js7.data.order.{FreshOrder, Order, OrderId}
 import js7.data.plan.PlanSchema
+import js7.data.server.{ServerSetting, ServerSettingPath}
 import js7.data.subagent.{SubagentId, SubagentItem}
 import js7.data.value.expression.Expression.{StringConstant, expr}
 import js7.data.value.{NumberValue, StringValue}
@@ -72,7 +73,10 @@ final class ControllerStateExecutorTest extends OurTestSuite:
       lock,
       aJobResource, bJobResource,
       aWorkflow, bWorkflow,
-      PlanSchema.Global)
+      PlanSchema.Global,
+      // Added along with the SubagentItems
+      ServerSetting.initial(ServerSettingPath.subagent(aSubagentItem.id)),
+      ServerSetting.initial(ServerSettingPath.subagent(bSubagentItem.id)))
 
   "stdVerifiedUpdateItems" in:
     val executor = Executor()
@@ -115,6 +119,7 @@ final class ControllerStateExecutorTest extends OurTestSuite:
           Some(VerifiedUpdateItems.Versioned(v2, remove = Seq(aWorkflow.path)))
         )) == Right(
           Seq[AnyKeyedEvent](
+            ItemDeleted(ServerSettingPath.subagent(aSubagentId)), // immediately before the SubagentItem
             ItemDeleted(aSubagentId),
             ItemDeleted(aAgentRef.path),
             VersionAdded(v2),
@@ -155,6 +160,7 @@ final class ControllerStateExecutorTest extends OurTestSuite:
         )) == Right(firstEvents ++
           // subsequent events
           Seq(
+            NoKey <-: ItemDeleted(ServerSettingPath.subagent(aSubagentId)),
             NoKey <-: ItemDeleted(aSubagentId),
             NoKey <-: ItemDeleted(aAgentRef.path)))
 
@@ -272,7 +278,9 @@ final class ControllerStateExecutorTest extends OurTestSuite:
             NoKey <-: SignedItemAdded(sign(aJobResource)),
             NoKey <-: SignedItemAdded(sign(bJobResource)),
             NoKey <-: UnsignedSimpleItemAdded(aSubagentItem),
+            NoKey <-: UnsignedSimpleItemAdded(ServerSetting.initial(ServerSettingPath.subagent(aSubagentItem.id))),
             NoKey <-: UnsignedSimpleItemAdded(bSubagentItem),
+            NoKey <-: UnsignedSimpleItemAdded(ServerSetting.initial(ServerSettingPath.subagent(bSubagentItem.id))),
             NoKey <-: UnsignedSimpleItemAdded(aAgentRef),
             NoKey <-: UnsignedSimpleItemAdded(bAgentRef),
             NoKey <-: UnsignedSimpleItemAdded(lock),

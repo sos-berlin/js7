@@ -115,6 +115,7 @@ object Problems:
   case object ClusterNodeIsNotReadyProblem extends Problem.ArgumentlessCoded:
     override val httpStatusCode = 503  // ServiceUnavailable
 
+  type ClusterNodeIsNotActiveProblem = ClusterNodeIsNotActiveProblem.type
   case object ClusterNodeIsNotActiveProblem extends Problem.ArgumentlessCoded:
     override val httpStatusCode = 503  // ServiceUnavailable
 

@@ -46,14 +46,15 @@ import js7.data.item.VersionedEvent.{VersionAdded, VersionedItemAdded}
 import js7.data.item.{BasicItemEvent, ClientAttachments, InventoryItem, InventoryItemEvent, InventoryItemKey, InventoryItemPath, ItemAttachedState, ItemRevision, Repo, SignableItem, SignableItemKey, SignableSimpleItem, SignableSimpleItemPath, SignedItemEvent, SimpleItem, SimpleItemPath, UnsignedItemEvent, UnsignedItemKey, UnsignedItemState, UnsignedSimpleItem, UnsignedSimpleItemEvent, UnsignedSimpleItemPath, UnsignedSimpleItemState, VersionedControl, VersionedControlId_, VersionedEvent, VersionedItemId_, VersionedItemPath}
 import js7.data.job.{JobResource, JobResourcePath}
 import js7.data.lock.{Lock, LockPath, LockState}
-import js7.data.node.{NodeId, NodeName}
+import js7.data.node.{Js7ServerId, NodeId, NodeName}
 import js7.data.order.Order.ExpectingNotices
 import js7.data.order.OrderEvent.{OrderAddedX, OrderNoticeAnnounced, OrderNoticeEvent, OrderNoticeExpected, OrderNoticePosted, OrderNoticePostedV2_3, OrderNoticesConsumed, OrderNoticesConsumptionStarted, OrderNoticesExpected, OrderNoticesRead, OrderOrderAdded, OrderPlanAttached, OrderTransferred}
 import js7.data.order.{Order, OrderEvent, OrderId, OrderObstacle, OrderObstacleCalculator}
 import js7.data.orderwatch.{FileWatch, OrderWatch, OrderWatchEvent, OrderWatchPath, OrderWatchState, OrderWatchStateHandler}
 import js7.data.plan.{Plan, PlanEvent, PlanId, PlanKey, PlanSchema, PlanSchemaEvent, PlanSchemaId, PlanSchemaState}
 import js7.data.state.{EngineState, EngineStateStatistics}
-import js7.data.subagent.SubagentItemStateEvent.{SubagentShutdown, SubagentShutdownStarted, SubagentShutdownV7}
+import js7.data.server.{ServerSetting, ServerSettingEvent, ServerSettingPath, ServerSettingState}
+import js7.data.subagent.SubagentItemStateEvent.{SubagentReset, SubagentRestarted, SubagentShutdown, SubagentShutdownStarted, SubagentShutdownV7}
 import js7.data.subagent.{SubagentBundle, SubagentBundleId, SubagentBundleState, SubagentId, SubagentItem, SubagentItemState, SubagentItemStateEvent}
 import js7.data.system.ServerMeteringEvent
 import js7.data.value.Value
@@ -177,6 +178,7 @@ extends
     keyToUnsignedItemState_.size +
     keyTo(OrderWatchState).values.view.map(_.estimatedSnapshotSize - 1).sum +
     keyTo(PlanSchemaState).values.view.map(_.estimatedSnapshotSize - 1).sum +
+    keyTo(ServerSettingState).values.view.map(_.estimatedSnapshotSize - 1).sum +
     pathToSignedSimpleItem.size +
     agentAttachments.estimatedSnapshotSize +
     deletionMarkedItems.size +
@@ -197,6 +199,7 @@ extends
       Stream.iterable(keyTo(PlanSchemaState).values).flatMap(_.toSnapshotStream),
       Stream.iterable(keyTo(BoardState).values).flatMap(_.toSnapshotStream),
       Stream.iterable(keyTo(CalendarState).values).flatMap(_.toSnapshotStream),
+      Stream.iterable(keyTo(ServerSettingState).values).flatMap(_.toSnapshotStream),
       Stream.iterable(keyTo(OrderWatchState).values).flatMap(_.toSnapshotStream),
       Stream.iterable(pathToSignedSimpleItem.values).map(SignedItemAdded(_)),
       Stream.iterable(repo.toEvents),
@@ -414,7 +417,8 @@ extends
                   case key @ (_: AgentPath | _: SubagentId | _: SubagentBundleId |
                               _: LockPath |
                               _: CalendarPath | _: BoardPath |
-                              _: WorkflowPathControlPath | WorkflowControlId.as(_)) =>
+                              _: WorkflowPathControlPath | WorkflowControlId.as(_) |
+                              _: ServerSettingPath) =>
                     Right(updated.copy(
                       keyToUnsignedItemState_ = keyToUnsignedItemState_ - key))
 
@@ -446,8 +450,14 @@ extends
             for
               o <- keyTo(SubagentItemState).checked(subagentId)
               o <- o.applyEvent(event)
-            yield copy(
-              keyToUnsignedItemState_ = keyToUnsignedItemState_.updated(subagentId, o))
+            yield
+              val updated = copy(
+                keyToUnsignedItemState_ = keyToUnsignedItemState_.updated(subagentId, o))
+              event match
+                case SubagentRestarted | SubagentReset =>
+                  updated.removeCertificates(ServerSettingPath.subagent(subagentId))
+                case _ =>
+                  updated
 
       case KeyedEvent(planSchemaId: PlanSchemaId, event: PlanSchemaEvent) =>
         for
@@ -468,6 +478,14 @@ extends
 
       case KeyedEvent(_: NoKey, _: ControllerEvent.ControllerShutDown) =>
         Right(this)
+
+      case KeyedEvent(path: ServerSettingPath, event: ServerSettingEvent) =>
+        for
+          serverSettingState <- keyTo(ServerSettingState).checked(path)
+          serverSettingState <- serverSettingState.applyEvent(event)
+        yield
+          copy(keyToUnsignedItemState_ =
+            keyToUnsignedItemState_.updated(path, serverSettingState))
 
       case KeyedEvent(_: NoKey, ControllerEvent.ControllerTestEvent) =>
         Right(this)
@@ -716,6 +734,47 @@ extends
     order.ifState[Order.ExpectingNotices]
       .toVector
       .flatMap(_.state.noticeIds)
+
+  private def removeCertificates(path: ServerSettingPath): ControllerState =
+    keyTo(ServerSettingState).get(path).fold(this): serverSettingState =>
+      copy(
+        keyToUnsignedItemState_ =
+          keyToUnsignedItemState_.updated(path, serverSettingState.copy(
+            certificates = Set.empty)))
+
+  /** Whether the Agent may send events for the ServerSetting: only for its own Subagents.
+    *
+    * An unknown Subagent (probably deleted) is allowed, too, because `toServerSettingEvents`
+    * drops its events. */
+  def isServerSettingOfAgent(path: ServerSettingPath, agentPath: AgentPath): Boolean =
+    path.serverId match
+      case Js7ServerId.Subagent(subagentId) =>
+        keyTo(SubagentItemState).get(subagentId).forall(_.item.agentPath == agentPath)
+      case _: Js7ServerId.Controller =>
+        false
+
+  /** The events to persist `events`, preceded by the adding of a missing ServerSetting.
+    *
+    * A missing ServerSetting is added for a Controller and for an existing SubagentItem,
+    * but only if there are events.
+    * Events for other servers, for example for a deleted Subagent, are dropped. */
+  def toServerSettingEvents[E <: ServerSettingEvent](path: ServerSettingPath, events: Seq[E])
+  : Vector[KeyedEvent[E | UnsignedSimpleItemAdded]] =
+    if events.isEmpty then
+      Vector.empty
+    else
+      val keyedEvents = events.view.map(path <-: _).toVector
+      if keyTo(ServerSettingState).contains(path) then
+        keyedEvents
+      else
+        val isKnownServer = path.serverId match
+          case _: Js7ServerId.Controller => true
+          case Js7ServerId.Subagent(subagentId) => keyTo(SubagentItemState).contains(subagentId)
+        if isKnownServer then
+          (NoKey <-: UnsignedSimpleItemAdded(ServerSetting.initial(path))) +: keyedEvents
+        else
+          logger.debug(s"❓Events for unknown server are ignored: ${keyedEvents.mkString(", ")}")
+          Vector.empty
 
   private def isGlobalBoard(boardPath: BoardPath): Boolean =
     keyTo(BoardState).get(boardPath).exists(_.isGlobal)
@@ -1070,6 +1129,7 @@ extends
     AgentRef, SubagentItem, SubagentBundle, Lock,
     GlobalBoard, PlanSchema, PlannableBoard,
     Calendar, FileWatch, JobResource,
+    ServerSetting,
     Workflow, WorkflowPathControl, WorkflowControl)
 
   lazy val snapshotObjectJsonCodec: TypedJsonCodec[Any] =
@@ -1089,6 +1149,8 @@ extends
       PlanSchemaState.Snapshot.subtype,
       Plan.subtype,
       Calendar.subtype,
+      ServerSetting.subtype,
+      ServerSettingState.CertificateSnapshot.subtype,
       Subtype[Notice],
       NoticePlace.Snapshot.subtype,
       BoardState.NoticeConsumptionSnapshot.subtype,
@@ -1114,6 +1176,7 @@ extends
       KeyedSubtype[NoticeEvent],
       KeyedSubtype[PlanSchemaEvent],
       KeyedSubtype[PlanEvent],
+      KeyedSubtype[ServerSettingEvent],
       KeyedSubtype.singleEvent[ServerMeteringEvent])
 
   object implicits:

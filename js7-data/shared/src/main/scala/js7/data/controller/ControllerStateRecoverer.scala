@@ -20,6 +20,7 @@ import js7.data.job.JobResource
 import js7.data.order.{Order, OrderId}
 import js7.data.orderwatch.{OrderWatch, OrderWatchPath, OrderWatchState, OrderWatchStateHandler}
 import js7.data.plan.{Plan, PlanId, PlanSchemaState}
+import js7.data.server.ServerSettingState
 import js7.data.state.EngineStateStatistics
 import js7.data.state.WorkflowAndOrderRecovering.followUpRecoveredWorkflowsAndOrders
 import js7.data.subagent.SubagentItemState
@@ -42,7 +43,7 @@ extends
     ControllerState.DefaultKeyToUnsignedItemState.to(mutable.Map)
   private var agentAttachments = ClientAttachments.empty[AgentPath]
   private val deletionMarkedItems = mutable.Set[InventoryItemKey]()
-  private val pathToSignedSimpleItem = 
+  private val pathToSignedSimpleItem =
     mutable.Map.empty[SignableSimpleItemPath, Signed[SignableSimpleItem]]
   private val _noticeSnapshots = mutable.Buffer.empty[Notice | NoticePlace.Snapshot]
   private val _noticeConsumptionSnapshots = mutable.Buffer.empty[NoticeConsumptionSnapshot]
@@ -150,6 +151,10 @@ extends
     case snapshot: PlanSchemaState.Snapshot =>
       val planSchemaState = _keyToUnsignedItemState(snapshot.id).asInstanceOf[PlanSchemaState]
       _keyToUnsignedItemState(snapshot.id) = planSchemaState.recover(snapshot)
+
+    case snapshot: ServerSettingState.CertificateSnapshot =>
+      val state = _keyToUnsignedItemState(snapshot.path).asInstanceOf[ServerSettingState]
+      _keyToUnsignedItemState(snapshot.path) = state.recover(snapshot)
 
     case o: EngineStateStatistics.SnapshotObjectType =>
       statistics.put(o)

@@ -35,6 +35,7 @@ import js7.data.item.ItemOperation.AddVersion
 import js7.data.item.{InventoryItem, InventoryItemDiff, InventoryItemDiff_, InventoryItemPath, ItemOperation, ItemSigner, SignableItem, UnsignedSimpleItem, VersionId, VersionedItem, VersionedItemPath}
 import js7.data.node.{Js7ServerGroupId, Js7ServerId}
 import js7.data.plan.PlanSchema
+import js7.data.server.ServerSetting
 import js7.data.subagent.SubagentItem
 import js7.data.workflow.{WorkflowControl, WorkflowPath, WorkflowPathControl}
 import js7.provider.Provider.*
@@ -195,6 +196,7 @@ extends
           case _: WorkflowPathControl => false
           case _: WorkflowControl => false
           case PlanSchema.Global => false
+          case _: ServerSetting => false // Managed by the Controller
           case _ => true
 
   private def readDirectory: IO[Vector[DirectoryReader.Entry]] =
