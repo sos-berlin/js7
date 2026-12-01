@@ -4,7 +4,7 @@ import cats.effect.IO
 import cats.effect.unsafe.IORuntime
 import js7.agent.client.AgentClient
 import js7.base.auth.Admission
-import js7.base.io.https.HttpsConfig
+import js7.base.io.https.SSLContextProvider
 import js7.common.http.PekkoHttpUtils.RichPekkoUri
 import js7.common.pekkohttp.PekkoHttpServerUtils.completeIO
 import js7.data.subagent.SubagentId
@@ -17,15 +17,16 @@ object DirectorForwardRoute:
 
   final def forwardToDirector(
     admission: Admission,
-    httpsConfig: HttpsConfig,
+    sslContextProvider: SSLContextProvider,
     forwardUri: String,
     label: String,
     subagentId: Option[SubagentId] = None)
-    (using ActorSystem, IORuntime): Route =
+    (using ActorSystem, IORuntime)
+  : Route =
     extractRequest: request =>
       completeIO:
         // TODO Reuse AgentClient of AgentDriver
-        AgentClient.resource(admission, label = label, httpsConfig).use: agentClient =>
+        AgentClient.resource(admission, label = label, sslContextProvider).use: agentClient =>
           val pekkoUri = admission.uri.asPekko
           var path = pekkoUri.path ?/ "agent" / "api"
           subagentId.foreach: subagentId =>

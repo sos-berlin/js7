@@ -13,7 +13,7 @@ import js7.base.circeutils.CirceUtils.{RichCirceString, RichJson}
 import js7.base.config.Js7Config
 import js7.base.configutils.Configs.*
 import js7.base.io.file.FileUtils.syntax.*
-import js7.base.io.https.{HttpsConfig, KeyStoreRef, TrustStoreRef}
+import js7.base.io.https.{HttpsConfig, KeyStoreRef, SSLContextProvider, TrustStoreRef}
 import js7.base.problem.Checked.Ops
 import js7.base.session.SessionApi
 import js7.base.web.Uri
@@ -43,9 +43,8 @@ extends
 
   protected def keyStoreRef = None
 
-  protected lazy val httpsConfig =
+  protected lazy val sslContextProvider = SSLContextProvider.static:
     HttpsConfig(
-      keyStoreRef = None,
       trustStoreRefs = conf.maybeConfigDirectory.toList
         .flatMap: configDir =>
           // Use Controller's keystore as truststore for client access, using also Controller's store-password

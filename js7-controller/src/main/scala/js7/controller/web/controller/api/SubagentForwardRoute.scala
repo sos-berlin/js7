@@ -58,7 +58,7 @@ trait SubagentForwardRoute extends ControllerRouteProvider:
                 else
                   forwardToDirector(
                     Admission(forwardingSubagentItem.uri, userAndPassword),
-                    controllerConfiguration.httpsConfig,
+                    controllerConfiguration.sslContextProvider,
                     forwardUri = remainingUri,
                     subagentId = (subagentId != forwardingSubagentItem.id) ? subagentId,
                     label = agentPath.toString)

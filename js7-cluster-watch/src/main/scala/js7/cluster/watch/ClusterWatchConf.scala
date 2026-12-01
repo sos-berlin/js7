@@ -10,6 +10,7 @@ import js7.base.convert.AsJava.StringAsPath
 import js7.base.generic.SecretString
 import js7.base.io.JavaResource
 import js7.base.io.file.FileUtils.syntax.*
+import js7.base.io.https.SSLContextProvider
 import js7.base.utils.CatsUtils.Nel
 import js7.base.web.Uri
 import js7.common.commandline.CommandLineArguments
@@ -24,6 +25,7 @@ final case class ClusterWatchConf(
   clusterNodeAdmissions: Nel[Admission],
   webServerPorts: Seq[WebServerPort],
   requireFailoverConfirmation: Boolean,
+  maybeSSLContextProvider: Option[SSLContextProvider] = None,
   config: Config)
 extends CommonConfiguration:
 

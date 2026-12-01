@@ -1,7 +1,7 @@
 package js7.tests.https
 
 import javax.net.ssl.SSLException
-import js7.base.io.https.HttpsConfig
+import js7.base.io.https.{HttpsConfig, SSLContextProvider}
 import js7.base.thread.CatsBlocking.syntax.*
 import js7.base.time.ScalaTime.*
 import js7.base.utils.AutoClosing.autoClosing
@@ -23,12 +23,10 @@ final class ControllerClientSideHttpsTest extends ControllerHttpsStandardTests:
 
   "Client without HTTPS certificate is rejected" in:
     autoClosing(new PekkoHttpControllerApi(controller.localUri, None, actorSystem = actorSystem,
-      httpsConfig = HttpsConfig(
-        keyStoreRef = None,
-        trustStoreRefs = ExportedControllerTrustStoreRef :: Nil))
-    ) { api =>
+      sslContextProvider = SSLContextProvider.static(HttpsConfig(
+        trustStoreRefs = ExportedControllerTrustStoreRef :: Nil)))
+    ): api =>
       intercept[SSLException]:
         api.overview.await(99.s)
-    }
 
   addTestsForCredentials()

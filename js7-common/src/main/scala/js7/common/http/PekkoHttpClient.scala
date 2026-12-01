@@ -17,8 +17,7 @@ import js7.base.fs2utils.ByteChunksLineSplitter.byteChunksToLines
 import js7.base.fs2utils.Fs2ChunkByteSequence.implicitByteSequence
 import js7.base.fs2utils.StreamExtensions.*
 import js7.base.generic.SecretString
-import js7.base.io.https.Https.loadSSLContext
-import js7.base.io.https.HttpsConfig
+import js7.base.io.https.SSLContextProvider
 import js7.base.log.Logger.syntax.*
 import js7.base.log.{CorrelId, Logger}
 import js7.base.monixlike.MonixLikeExtensions.onErrorTap
@@ -55,7 +54,7 @@ import org.apache.pekko.http.scaladsl.model.headers.CacheDirectives.{`no-cache`,
 import org.apache.pekko.http.scaladsl.model.headers.{Accept, ModeledCustomHeader, ModeledCustomHeaderCompanion, `Accept-Charset`, `Accept-Encoding`, `Accept-Ranges`, `Cache-Control`, `Content-Encoding`, `Content-Length`, `Content-Range`, `Content-Type`, `If-Match`, `If-Modified-Since`, `If-None-Match`, `If-Range`, `Tls-Session-Info`}
 import org.apache.pekko.http.scaladsl.model.{ContentType, ErrorInfo, HttpEntity, HttpHeader, HttpMessage, HttpMethod, HttpRequest, HttpResponse, MediaTypes, RequestEntity, StatusCode, Uri as PekkoUri}
 import org.apache.pekko.http.scaladsl.unmarshalling.{FromResponseUnmarshaller, Unmarshal}
-import org.apache.pekko.http.scaladsl.{ConnectionContext, Http, model}
+import org.apache.pekko.http.scaladsl.{ConnectionContext, Http, HttpsConnectionContext, model}
 import org.apache.pekko.stream.Materializer
 import org.apache.pekko.util.ByteString
 import org.apache.pekko.{Done, util}
@@ -110,13 +109,15 @@ trait PekkoHttpClient extends AutoCloseable, HttpClient, HasIsIgnorableStackTrac
   private final lazy val jsonPrefetch = actorSystem.settings.config.getInt("js7.web.server.prefetch")
   @volatile private var closed = false
 
-  protected def httpsConfig: HttpsConfig
+  protected def sslContextProvider: SSLContextProvider
 
-  private lazy val httpsConnectionContext =
-    if httpsConfig.isEmpty then
-      http.defaultClientHttpsContext
-    else
-      ConnectionContext.httpsClient(loadSSLContext(httpsConfig))
+  /** Uses the current SSLContext of `sslContextProvider`, so that a reloaded SSLContext
+    * is used by the next request. The Pekko context is memoized by the provider, so that
+    * clients of one provider share one connection pool. */
+  private def httpsConnectionContext: HttpsConnectionContext =
+    sslContextProvider.memoized(PekkoHttpClient.SSLProviderMemoKey): sslContext =>
+      ConnectionContext.httpsClient(sslContext)
+    .getOrElse(http.defaultClientHttpsContext)
 
   final def materializer: Materializer = implicitly[Materializer]
 
@@ -662,6 +663,7 @@ trait PekkoHttpClient extends AutoCloseable, HttpClient, HasIsIgnorableStackTrac
 
 
 object PekkoHttpClient:
+  private val SSLProviderMemoKey = SSLContextProvider.MemoKey[HttpsConnectionContext]
   val HttpHeartbeatByteArray: ByteArray = ByteArray("\n")
   val HttpHeartbeatByteString: ByteString = HttpHeartbeatByteArray.toByteSequence
   val HttpHeartbeatFs2Chunk: fs2.Chunk[Byte] = HttpHeartbeatByteArray.toByteSequence
@@ -693,14 +695,14 @@ object PekkoHttpClient:
   def resource(
     uri: Uri,
     uriPrefixPath: String,
-    httpsConfig: HttpsConfig = HttpsConfig.empty,
+    sslContextProvider: SSLContextProvider = SSLContextProvider.empty,
     name: String = "")
     (using actorSystem: ActorSystem)
   : ResourceIO[PekkoHttpClient] =
     Resource.fromAutoCloseable:
       IO:
         new PekkoHttpClient.Standard(
-          uri, uriPrefixPath = uriPrefixPath, actorSystem, httpsConfig, name = name)
+          uri, uriPrefixPath = uriPrefixPath, actorSystem, sslContextProvider, name = name)
 
   final case class `x-js7-session`(sessionToken: SessionToken)
   extends ModeledCustomHeader[`x-js7-session`]:
@@ -761,7 +763,7 @@ object PekkoHttpClient:
     protected val baseUri: Uri,
     protected val uriPrefixPath: String = "",
     protected val actorSystem: ActorSystem,
-    protected val httpsConfig: HttpsConfig = HttpsConfig.empty,
+    protected val sslContextProvider: SSLContextProvider = SSLContextProvider.empty,
     protected val name: String = "")
   extends PekkoHttpClient
 

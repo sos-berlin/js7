@@ -5,7 +5,7 @@ import java.nio.file.Path
 import js7.base.configutils.Configs.*
 import js7.base.convert.AsJava.*
 import js7.base.io.file.FileUtils.syntax.*
-import js7.base.io.https.{HttpsConfig, KeyStoreRef, TrustStoreRef}
+import js7.base.io.https.{HttpsConfig, KeyStoreRef, SSLContextProvider, TrustStoreRef}
 import js7.base.log.Logger
 import js7.base.problem.Checked.Ops
 import js7.base.problem.{Checked, Problem}
@@ -34,6 +34,14 @@ trait CommonConfiguration extends WebServerBinding.HasLocalUris, BasicConfigurat
     config.checkedPath("js7.web.https.keystore")(path =>
       KeyStoreRef.fromSubconfig(config.getConfig(path),
         defaultFile = configDirectory.resolve("private/https-keystore.p12")))
+
+  private lazy val defaultSSLContextProvider =
+    SSLContextProvider.dynamic(httpsConfig)
+
+  def maybeSSLContextProvider: Option[SSLContextProvider]
+
+  def sslContextProvider: SSLContextProvider =
+    maybeSSLContextProvider getOrElse defaultSSLContextProvider
 
   final def http: Seq[WebServerBinding.Http] =
     webServerBindings collect { case o: WebServerBinding.Http => o }

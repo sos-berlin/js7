@@ -14,7 +14,7 @@ import js7.base.auth.Admission
 import js7.base.catsutils.CatsEffectExtensions.{run, unsafeRuntime}
 import js7.base.catsutils.{OurIORuntime, OurIORuntimeRegister}
 import js7.base.config.Js7Conf
-import js7.base.io.https.HttpsConfig
+import js7.base.io.https.{HttpsConfig, SSLContextProvider}
 import js7.base.log.Logger
 import js7.base.log.Logger.syntax.*
 import js7.base.log.reader.{LogDirectoryMXBean, LogIndexConf}
@@ -156,7 +156,7 @@ extends AutoCloseable:
   : JControllerApi =
     val apiResource = admissionsToApiResource(
       admissions = Nel.unsafe(admissions.asScala.map(_.asScala).toList),
-      httpsConfig.asScala
+      SSLContextProvider.dynamic(httpsConfig.asScala)
     )(using actorSystem)
     val api = new ControllerApi(apiResource, proxyConf, Some(_controllerApiRegister))
     new JControllerApi(api, config)

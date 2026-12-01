@@ -7,7 +7,7 @@ import js7.base.auth.User.UserDoesNotHavePermissionProblem
 import js7.base.auth.{ReadInternalsPermission, SessionToken, SimpleUser, UserAndPassword, UserId}
 import js7.base.circeutils.CirceUtils.RichJson
 import js7.base.generic.{Completed, SecretString}
-import js7.base.io.https.HttpsConfig
+import js7.base.io.https.SSLContextProvider
 import js7.base.log.Logger
 import js7.base.problem.Problem
 import js7.base.session.SessionApi
@@ -402,7 +402,7 @@ extends OurTestSuite, SessionRouteTester:
       def uriPrefixPath = ""
       override val standardHeaders =
         idsOrUserOrHeaders.toOption.toList.flatten ::: super.standardHeaders
-      def httpsConfig = HttpsConfig.empty
+      def sslContextProvider = SSLContextProvider.empty
       protected val chunkSize = 0
     autoClosing(api): _ =>
       val saved = preAuthenticateResult

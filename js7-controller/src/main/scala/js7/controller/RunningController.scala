@@ -16,6 +16,7 @@ import js7.base.crypt.generic.DirectoryWatchingSignatureVerifier
 import js7.base.eventbus.{EventPublisher, StandardEventBus}
 import js7.base.generic.{Completed, SecretString}
 import js7.base.io.file.FileUtils.syntax.*
+import js7.base.io.https.SSLContextProvider
 import js7.base.log.Logger.syntax.*
 import js7.base.log.log4j.Log4j
 import js7.base.log.reader.{LogDirectoryIndex, LogDirectoryMXBean}
@@ -40,6 +41,7 @@ import js7.base.utils.Tests.isTest
 import js7.base.web.Uri
 import js7.cluster.watch.ClusterWatchService
 import js7.cluster.{ClusterNode, WorkingClusterNode}
+import js7.common.https.SSLContextService
 import js7.common.pekkohttp.web.PekkoWebServer
 import js7.common.pekkohttp.web.session.{SessionRegister, SimpleSession}
 import js7.common.pekkoutils.Pekkos.actorSystemResource
@@ -63,10 +65,10 @@ import js7.data.item.{ItemOperation, SignableItem, UnsignedSimpleItem}
 import js7.data.node.NodeNameToPassword
 import js7.data.order.FreshOrder
 import js7.data.state.EngineStateMXBean
-import js7.journal.EventIdGenerator
 import js7.journal.actor.JournalActor
 import js7.journal.actor.JournalActor.Output
 import js7.journal.watch.StrictEventWatch
+import js7.journal.EventIdGenerator
 import js7.license.LicenseCheckContext
 import org.apache.pekko.actor.{ActorRef, ActorSystem, Props}
 import org.apache.pekko.pattern.{AskTimeoutException, ask}
@@ -230,6 +232,11 @@ object RunningController:
             ignoreDuplicate = true)
           _ <- LogDirectoryMXBean.register[IO](conf.logDirectory)
           _ <- env.registerPure[IO, EventIdGenerator](eventIdGenerator, ignoreDuplicate = true)
+          conf <-
+            // ControllerOrderKeeper sets the callback for the certificate events,
+            // when this cluster node is active.
+            SSLContextService.service(conf.httpsConfig, conf.config).map: sslContextProvider =>
+              conf.copy(maybeSSLContextProvider = Some(sslContextProvider))
           r <- resource2(conf, eventIdGenerator, alarmClock, testEventBus)
         yield r
       .evalOn(ioRuntime.compute)
@@ -241,7 +248,7 @@ object RunningController:
     testEventBus: StandardEventBus[Any])
     (implicit ioRuntime: IORuntime)
   : ResourceIO[RunningController] =
-    import conf.{clusterConf, config, httpsConfig, implicitPekkoAskTimeout, journalLocation}
+    import conf.{clusterConf, config, implicitPekkoAskTimeout, journalLocation, sslContextProvider}
 
     given ExecutionContext = ioRuntime.compute
     given StandardEventBus[Any] = testEventBus
@@ -255,7 +262,7 @@ object RunningController:
       ClusterNode.recoveringResource[ControllerState](
         actorSystemResource(conf.name, config),
         (admission, name, actorSystem) => PekkoHttpControllerApi.resource(
-          admission, httpsConfig, name = name)(using actorSystem),
+          admission, sslContextProvider, name = name)(using actorSystem),
         new LicenseChecker(LicenseCheckContext(conf.configDirectory)),
         journalLocation, clusterConf, eventIdGenerator, testEventBus)
 
@@ -333,7 +340,7 @@ object RunningController:
       val itemUpdater = new MyItemUpdater(itemVerifier, currentOrderKeeperActor)
       import clusterNode.recoveredExtract
 
-      def webServerResource(sessionRegister: SessionRegister[SimpleSession])
+      def webServerResource(sslContextProvider: SSLContextProvider, sessionRegister: SessionRegister[SimpleSession])
       : ResourceIO[ControllerWebServer] =
         given ZoneId = ZoneId.systemDefault
         for
@@ -342,8 +349,8 @@ object RunningController:
             commandExecutor, itemUpdater, clusterNode,
             recoveredExtract.totalRunningSince, // Maybe different from JournalHeader
             recoveredExtract.eventWatch,
-            conf, sessionRegister, logDirectoryIndex)
-          _ <- webServer.restartWhenHttpsChanges
+            conf,
+            sslContextProvider, sessionRegister, logDirectoryIndex)
           _ <- Resource.eval(IO.blocking:
             conf.workDirectory / "http-uri" :=
               webServer.localHttpUri.fold(_ => "", o => s"$o/controller"))
@@ -376,7 +383,7 @@ object RunningController:
       for
         sessionRegister <- SessionRegister.service(SimpleSession.apply, config)
         _ <- sessionRegister.placeSessionTokenInDirectory(SimpleUser.System, conf.workDirectory)
-        webServer <- webServerResource(sessionRegister)
+        webServer <- webServerResource(sslContextProvider, sessionRegister)
         _ <- EngineStateMXBean.register
         // Stop Journal before web server to allow stopping Journal to receive acknowledges
         _ <- Resource.onFinalize(clusterNode.workingClusterNode.fold(_ => IO.unit,

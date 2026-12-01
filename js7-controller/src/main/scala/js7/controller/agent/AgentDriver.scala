@@ -543,7 +543,7 @@ extends Service.StoppableByRequest:
     AgentClient.resource(
       Admission(uri, agentUserAndPassword),
       label = agentPath.toString,
-      controllerConfiguration.httpsConfig)(using actorSystem)
+      controllerConfiguration.sslContextProvider)(using actorSystem)
 
   private def maybeAgentRunId: IO[Option[AgentRunId]] =
     maybeAgentRefState.map(_.flatMap(_.agentRunId))
@@ -567,7 +567,8 @@ private[controller] object AgentDriver:
     adoptEvents: (AgentRunId, Seq[Stamped[AnyKeyedEvent]]) => IO[Option[EventId]],
     onOrderMarked: Map[OrderId, OrderMark] => IO[Unit],
     journal: Journal[ControllerState],
-    agentDriverConf: AgentDriverConfiguration, controllerConf: ControllerConfiguration,
+    agentDriverConf: AgentDriverConfiguration,
+    controllerConf: ControllerConfiguration,
     actorSystem: ActorSystem)
     (using IORuntime)
   : ResourceIO[AgentDriver] =

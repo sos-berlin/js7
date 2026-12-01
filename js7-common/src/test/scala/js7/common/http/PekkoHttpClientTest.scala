@@ -12,7 +12,7 @@ import js7.base.circeutils.CirceUtils.*
 import js7.base.configutils.Configs.HoconStringInterpolator
 import js7.base.data.ByteSequence.ops.*
 import js7.base.fs2utils.Fs2ChunkByteSequence.implicitByteSequence
-import js7.base.io.https.HttpsConfig
+import js7.base.io.https.SSLContextProvider
 import js7.base.log.CorrelId
 import js7.base.problem.Problem
 import js7.base.test.OurTestSuite
@@ -74,7 +74,7 @@ final class PekkoHttpClientTest extends OurTestSuite, BeforeAndAfterAll, HasClos
       protected val baseUri = Uri("https://example.com:9999")
       protected val name = "PekkoHttpClientTest"
       protected def uriPrefixPath = "/PREFIX"
-      protected def httpsConfig = HttpsConfig.empty
+      protected def sslContextProvider = SSLContextProvider.empty
     }.closeWithCloser
 
     "toCheckedAgentUri, checkAgentUri and apply, failing" - {
@@ -142,7 +142,7 @@ final class PekkoHttpClientTest extends OurTestSuite, BeforeAndAfterAll, HasClos
       protected val baseUri = allocatedWebServer.allocatedThing.localUri
       protected val name = "PekkoHttpClientTest"
       protected def uriPrefixPath = ""
-      protected def httpsConfig = HttpsConfig.empty
+      protected def sslContextProvider = SSLContextProvider.empty
     }.closeWithCloser
 
     lazy val uri = allocatedWebServer.allocatedThing.localUri
@@ -252,7 +252,7 @@ final class PekkoHttpClientTest extends OurTestSuite, BeforeAndAfterAll, HasClos
       protected val baseUri = uri
       protected val name = "PekkoHttpClientTest"
       protected def uriPrefixPath = "/PREFIX"
-      protected def httpsConfig = HttpsConfig.empty
+      protected def sslContextProvider = SSLContextProvider.empty
     implicit val sessionToken = IO.pure(none[SessionToken])
 
     "First call" in:

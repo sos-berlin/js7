@@ -242,11 +242,11 @@ object Provider:
     yield UserAndPassword(UserId(userName), SecretString(password))
     for
       api <- PekkoHttpControllerApi.resource(
-        Admission(conf.controllerUri, userAndPassword), conf.httpsConfig)
+        Admission(conf.controllerUri, userAndPassword), conf.sslContextProvider)
       controllerApi <- ControllerApi.resource(
         PekkoHttpControllerApi.admissionsToApiResource(
           Nel.one(Admission(conf.controllerUri, userAndPassword)),
-          conf.httpsConfig))
+          conf.sslContextProvider))
 
       itemSigner = toItemSigner(conf).orThrow
       provider <- Service.resource(new Provider(itemSigner, api, controllerApi, conf))

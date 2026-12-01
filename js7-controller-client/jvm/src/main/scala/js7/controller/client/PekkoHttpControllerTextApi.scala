@@ -4,7 +4,7 @@ import cats.effect.{IO, ResourceIO}
 import com.typesafe.config.Config
 import js7.base.auth.UserAndPassword
 import js7.base.configutils.Configs.*
-import js7.base.io.https.{HttpsConfig, KeyStoreRef, TrustStoreRef}
+import js7.base.io.https.{HttpsConfig, KeyStoreRef, SSLContextProvider, TrustStoreRef}
 import js7.base.service.Service
 import js7.base.session.SessionApi
 import js7.base.web.Uri
@@ -45,9 +45,8 @@ extends
 
   protected def apiUri(tail: String) = controllerUris.api(tail)
 
-  protected lazy val httpsConfig =
+  protected lazy val sslContextProvider = SSLContextProvider.static:
     HttpsConfig(
-      keyStoreRef = None,
       trustStoreRefs =
         conf.maybeConfigDirectory.flatMap: dir =>
           KeyStoreRef.clientFromConfig(config, configDirectory = dir).toOption

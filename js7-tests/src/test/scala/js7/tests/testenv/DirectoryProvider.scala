@@ -18,7 +18,7 @@ import js7.base.generic.SecretString
 import js7.base.io.JavaResource
 import js7.base.io.file.FileUtils.deleteDirectoryRecursively
 import js7.base.io.file.FileUtils.syntax.*
-import js7.base.io.https.{HttpsConfig, KeyStoreRef, TrustStoreRef}
+import js7.base.io.https.{HttpsConfig, KeyStoreRef, SSLContextProvider, TrustStoreRef}
 import js7.base.log.{CorrelId, Logger}
 import js7.base.problem.Checked.*
 import js7.base.system.OperatingSystem.isWindows
@@ -520,7 +520,7 @@ object DirectoryProvider:
   def clusterWatchServiceResource(
     clusterWatchId: ClusterWatchId,
     admissions: Nel[Admission],
-    httpsConfig: HttpsConfig,
+    sslContextProvider: SSLContextProvider,
     config: Config = ConfigFactory.empty,
     onNodeLossEventConfirmRequired: OnNodeLossEventConfirmRequired = _ => IO.unit,
     requireFailoverConfirmation: Boolean = false)
@@ -530,7 +530,7 @@ object DirectoryProvider:
       .flatMap(implicit actorSystem =>
         ClusterWatchService.service(
           clusterWatchId,
-          admissions.traverse(PekkoHttpControllerApi.resource(_, httpsConfig)),
+          admissions.traverse(PekkoHttpControllerApi.resource(_, sslContextProvider)),
           config.withFallback(Js7Config.defaultConfig),
           onNodeLossEventConfirmRequired = onNodeLossEventConfirmRequired,
           requireFailoverConfirmation = requireFailoverConfirmation))

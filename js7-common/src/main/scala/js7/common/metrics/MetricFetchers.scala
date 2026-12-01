@@ -47,7 +47,8 @@ final case class MetricFetchers(
       uriToHttp
         .getOrElseUpdate(
           serverId,
-          StandardHttpClient.resource(admission, uriPath = uriPath, conf.httpsConfig, label = label)
+          StandardHttpClient
+            .resource(admission, uriPath = uriPath, conf.sslContextProvider, label = label)
             .toAllocated)
         .map: allocated =>
           Right(allocated.allocatedThing)

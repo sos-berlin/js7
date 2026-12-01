@@ -8,6 +8,7 @@ import js7.base.configutils.Configs.parseConfigIfExists
 import js7.base.convert.AsJava.StringAsPath
 import js7.base.io.JavaResource
 import js7.base.io.file.FileUtils.syntax.*
+import js7.base.io.https.SSLContextProvider
 import js7.base.web.Uri
 import js7.common.commandline.CommandLineArguments
 import js7.common.configuration.CommonConfiguration
@@ -22,6 +23,7 @@ final case class ProviderConfiguration(
   controllerUri: Uri,
   webServerPorts: Seq[WebServerPort] = Nil,
   testSuppressStart: Boolean = false,
+  maybeSSLContextProvider: Option[SSLContextProvider] = None,
   config: Config = ConfigFactory.empty)
 extends CommonConfiguration:
 

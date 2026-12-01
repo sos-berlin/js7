@@ -9,7 +9,7 @@ import java.net.{InetAddress, InetSocketAddress}
 import js7.base.auth.{SessionToken, SimpleUser}
 import js7.base.configutils.Configs.*
 import js7.base.fs2utils.StreamExtensions.{onStart, stringAsUtf8}
-import js7.base.io.https.HttpsConfig
+import js7.base.io.https.SSLContextProvider
 import js7.base.monixlike.MonixLikeExtensions.{completedL, toListL, unsafeToCancelableFuture}
 import js7.base.test.OurTestSuite
 import js7.base.thread.CatsBlocking.syntax.*
@@ -116,7 +116,7 @@ extends OurTestSuite, BeforeAndAfterAll, ProvideActorSystem, GenericEventRoute:
   private lazy val allocatedServer: Allocated[IO, PekkoWebServer] =
     val webServerBinding = WebServerBinding.Http:
       new InetSocketAddress(InetAddress.getLoopbackAddress, findFreeTcpPort())
-    PekkoWebServer.service(Seq(webServerBinding), config): _ =>
+    PekkoWebServer.service(Seq(webServerBinding), SSLContextProvider.empty, config): _ =>
       PekkoWebServer.BoundRoute.simple:
         pathSegments("event"):
           genericEventRoute(ControllerState.keyedEventJsonCodec /*Example for test*/)
@@ -128,7 +128,7 @@ extends OurTestSuite, BeforeAndAfterAll, ProvideActorSystem, GenericEventRoute:
     protected val baseUri = allocatedServer.allocatedThing.localUri
     protected val name = "GenericEventRouteTest"
     protected val uriPrefixPath = ""
-    protected def httpsConfig = HttpsConfig.empty
+    protected def sslContextProvider = SSLContextProvider.empty
 
   private implicit val noSessionToken: IO[Option[SessionToken]] = IO.pure(None)
 

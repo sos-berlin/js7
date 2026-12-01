@@ -3,6 +3,7 @@ package js7.controller.web
 import cats.effect.unsafe.IORuntime
 import cats.effect.{IO, ResourceIO}
 import js7.base.auth.{AgentDirectorForwardPermission, SimpleUser, UpdateItemPermission}
+import js7.base.io.https.SSLContextProvider
 import js7.base.log.reader.LogDirectoryIndex
 import js7.cluster.ClusterNode
 import js7.common.pekkohttp.web.PekkoWebServer
@@ -26,19 +27,19 @@ object ControllerWebServer:
     totalRunningSince: Deadline,
     eventWatch: FileEventWatch,
     conf: ControllerConfiguration,
+    sslContextProvider: SSLContextProvider,
     sessionRegister: SessionRegister[SimpleSession],
     logDirectoryIndex: LogDirectoryIndex)(
     implicit actorSystem_ : ActorSystem, ioRuntime: IORuntime)
   : ResourceIO[ControllerWebServer] =
-    PekkoWebServer.service(conf.webServerBindings, conf.config): routeBinding =>
+    import conf.config
+    val gateKeeperConf =
+      GateKeeper.Configuration.fromConfig(config, SimpleUser.apply,
+        Set(UpdateItemPermission, AgentDirectorForwardPermission))
+
+    PekkoWebServer.service(conf.webServerBindings, sslContextProvider, conf.config): routeBinding =>
       new PekkoWebServer.BoundRoute:
-        import conf.config
-
-        private val gateKeeperConf =
-          GateKeeper.Configuration.fromConfig(config, SimpleUser.apply,
-            Set(UpdateItemPermission, AgentDirectorForwardPermission))
-
-        def serviceName = "Controller"
+        val serviceName = "Controller"
 
         def startupSecurityHint(binding: WebServerBinding) =
           gateKeeperConf.secureStateString(binding)

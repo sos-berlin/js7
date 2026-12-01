@@ -2,7 +2,7 @@ package js7.common.http
 
 import cats.effect.{IO, ResourceIO}
 import js7.base.auth.Admission
-import js7.base.io.https.HttpsConfig
+import js7.base.io.https.SSLContextProvider
 import js7.base.session.SessionApi
 import js7.common.http.PekkoHttpClient
 import js7.data.session.HttpSessionApi
@@ -11,9 +11,9 @@ import org.apache.pekko.actor.ActorSystem
 final class StandardHttpClient private(
   admission: Admission,
   uriPath: String,
-  protected val httpsConfig: HttpsConfig,
-  protected val name: String)(
-  using protected val actorSystem: ActorSystem)
+  protected val sslContextProvider: SSLContextProvider,
+  protected val name: String)
+  (using protected val actorSystem: ActorSystem)
 extends
   SessionApi.HasUserAndPassword, HttpSessionApi, PekkoHttpClient:
 
@@ -47,10 +47,10 @@ object StandardHttpClient:
   def resource(
     admission: Admission,
     uriPath: String,
-    httpsConfig: HttpsConfig = HttpsConfig.empty,
+    sslContextProvider: SSLContextProvider = SSLContextProvider.empty,
     label: String)
     (using actorSystem: ActorSystem)
   : ResourceIO[StandardHttpClient] =
     SessionApi.logoutOnRelease:
       IO:
-        StandardHttpClient(admission, uriPath, httpsConfig, name = label)
+        StandardHttpClient(admission, uriPath, sslContextProvider, name = label)

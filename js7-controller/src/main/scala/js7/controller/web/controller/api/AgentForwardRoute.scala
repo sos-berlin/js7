@@ -52,6 +52,6 @@ trait AgentForwardRoute extends ControllerRouteProvider:
                           "js7.auth.agents." + ConfigUtil.joinPath(agentPath.string)
                         .map:
                           UserAndPassword(controllerConfiguration.controllerId.unsafeUserId, _)),
-                      controllerConfiguration.httpsConfig,
+                      controllerConfiguration.sslContextProvider,
                       forwardUri = remainingUri,
                       label = agentPath.toString)

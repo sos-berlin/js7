@@ -7,6 +7,7 @@ import js7.base.configutils.Configs.{ConvertibleConfig, parseConfigIfExists}
 import js7.base.convert.AsJava.StringAsPath
 import js7.base.generic.SecretString
 import js7.base.io.file.FileUtils.syntax.*
+import js7.base.io.https.SSLContextProvider
 import js7.base.utils.CatsUtils.Nel
 import js7.base.web.Uri
 import js7.common.commandline.CommandLineArguments
@@ -27,6 +28,7 @@ final case class ProxyMainConf(
   webServerPorts: Seq[WebServerPort],
   proxyConf: ProxyConf,
   clusterWatchId: Option[ClusterWatchId],
+  maybeSSLContextProvider: Option[SSLContextProvider] = None,
   config: Config)
 extends CommonConfiguration:
 

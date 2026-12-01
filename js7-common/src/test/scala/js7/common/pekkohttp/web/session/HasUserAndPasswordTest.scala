@@ -5,7 +5,7 @@ import cats.effect.{IO, Resource}
 import js7.base.auth.{UserAndPassword, UserId}
 import js7.base.catsutils.UnsafeMemoizable.memoize
 import js7.base.generic.SecretString
-import js7.base.io.https.HttpsConfig
+import js7.base.io.https.SSLContextProvider
 import js7.base.session.SessionApi
 import js7.base.test.OurAsyncTestSuite
 import js7.base.time.TimestampForTests.ts
@@ -33,7 +33,7 @@ final class HasUserAndPasswordTest extends OurAsyncTestSuite, SessionRouteTester
           def uriPrefixPath = ""
           protected val userAndPassword = Some:
             UserAndPassword(UserId("A-USER"), SecretString("A-PASSWORD"))
-          protected def httpsConfig = HttpsConfig.empty)
+          protected def sslContextProvider = SSLContextProvider.empty)
       .use: api =>
         api.retryUntilReachable():
           import api.implicitSessionToken

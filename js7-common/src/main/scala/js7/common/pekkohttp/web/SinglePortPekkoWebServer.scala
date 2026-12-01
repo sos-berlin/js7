@@ -4,7 +4,7 @@ import cats.effect.{Deferred, IO, Resource, ResourceIO}
 import cats.syntax.all.*
 import js7.base.catsutils.CatsEffectExtensions.*
 import js7.base.catsutils.UnsafeMemoizable.memoize
-import js7.base.io.https.Https
+import js7.base.io.https.{Https, SSLContextProvider}
 import js7.base.log.Logger
 import js7.base.log.Logger.syntax.*
 import js7.base.service.Service
@@ -44,6 +44,7 @@ private object SinglePortPekkoWebServer:
   def resource(
     webServerBinding: WebServerBinding,
     toBoundRoute: RouteBinding => BoundRoute,
+    sslContextProvider: SSLContextProvider,
     shutdownTimeout: FiniteDuration,
     shutdownDelay: FiniteDuration,
     httpsClientAuthRequired: Boolean)
@@ -61,35 +62,45 @@ private object SinglePortPekkoWebServer:
             toBoundRoute(RouteBinding(webServerBinding, rev, terminatingPromise)) ->
               terminatingPromise
 
-          resource2(webServerBinding, makeBoundRoute, shutdownTimeout, shutdownDelay,
-            httpsClientAuthRequired)
+          resource2(webServerBinding, makeBoundRoute, sslContextProvider,
+            shutdownTimeout, shutdownDelay, httpsClientAuthRequired)
 
   private def resource2(
     webServerBinding: WebServerBinding,
     makeBoundRoute: () => (BoundRoute, Deferred[IO, Deadline]),
+    sslContextProvider: SSLContextProvider,
     shutdownTimeout: FiniteDuration,
     shutdownDelay: FiniteDuration,
     httpsClientAuthRequired: Boolean)
     (using actorSystem: ActorSystem)
   : ResourceIO[SinglePortPekkoWebServer] =
+    // The SSLContextProvider may provide a new SSLContext when the HTTPS key or certificate
+    // files change. Then it is used for new connections, without restarting the web server.
     Service:
       IO.defer:
         val pekkoHttp = Http(actorSystem)
 
         def bindHttps(https: WebServerBinding.Https): IO[Binding] =
+          // The provider must hold the key store of this binding, otherwise the web server
+          // would present the certificate of another key store (for example the client's)
+          if !sslContextProvider.httpsConfig.serverKeyStoreRef.contains(https.keyStoreRef)
+          then
+            throw IllegalStateException(
+              s"The SSLContextProvider has not the server key store of $https")
+          // The HTTPS binding always has a key store, so serverSSLContext is defined
+          def currentSslContext = sslContextProvider.serverSSLContext.getOrElse:
+            throw IllegalStateException(s"No SSLContext for $https")
+          currentSslContext // Fail early
           logger.info:
             s"Using HTTPS certificate in ${https.keyStoreRef.url} for port ${https.toWebServerPort}"
-          IO.blocking:
-            // Read keystore ahead, because it may throw
-            Https.loadSSLContext(https.httpsConfig)
-          .flatMap: sslContext =>
-            bind(
-              https,
-              Some:
-                ConnectionContext.httpsServer: () =>
-                  Https.newServerSSLEngine(
-                    sslContext,
-                    httpsClientAuthRequired = httpsClientAuthRequired))
+          bind(
+            https,
+            Some:
+              ConnectionContext.httpsServer: () =>
+                // Called for each connection, so a reloaded SSLContext is used immediately
+                Https.newServerSSLEngine(
+                  currentSslContext,
+                  httpsClientAuthRequired = httpsClientAuthRequired))
 
         def bind(
           binding: WebServerBinding,

@@ -137,7 +137,7 @@ object ClusterWatchService:
   private val logger = Logger[this.type]
 
   def programResource(conf: ClusterWatchConf): ResourceIO[ClusterWatchService] =
-    import conf.{clusterNodeAdmissions, config, httpsConfig}
+    import conf.{clusterNodeAdmissions, config, sslContextProvider}
     for
       given ActorSystem <- actorSystemResource(name = "ClusterWatch", config)
       _ <- MinimumWebServer.service(conf)
@@ -145,7 +145,7 @@ object ClusterWatchService:
         service(
           conf.clusterWatchId,
           apisResource = clusterNodeAdmissions.traverse: admission =>
-            HttpClusterNodeApi.resource(admission, httpsConfig, uriPrefix = "controller"),
+            HttpClusterNodeApi.resource(admission, sslContextProvider, uriPrefix = "controller"),
           config,
           requireFailoverConfirmation = conf.requireFailoverConfirmation)
     yield

@@ -648,7 +648,7 @@ extends Service.StoppableByRequest:
             "js7.auth.subagents." + ConfigUtil.joinPath(subagentItem.id.string)
           .map:
             UserAndPassword(localSubagentId.toUserId.orThrow, _)),
-      directorConf.httpsConfig,
+      directorConf.sslContextProvider,
       name = subagentItem.id.toString)
       (using actorSystem)
 

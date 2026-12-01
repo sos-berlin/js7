@@ -12,6 +12,7 @@ import js7.base.convert.AsJava.asAbsolutePath
 import js7.base.io.JavaResource
 import js7.base.io.file.FileUtils.WorkingDirectory
 import js7.base.io.file.FileUtils.syntax.*
+import js7.base.io.https.SSLContextProvider
 import js7.base.problem.Checked.catchExpected
 import js7.base.problem.{Checked, Problem}
 import js7.base.system.OperatingSystem.isWindows
@@ -47,7 +48,8 @@ final case class SubagentConf(
   eventBufferDelay: FiniteDuration,
   stdoutCommitDelay: FiniteDuration,
   name: String,
-  config: Config)
+  config: Config,
+  maybeSSLContextProvider: Option[SSLContextProvider] = None)
 extends CommonConfiguration:
   require(jobWorkingDirectory.isAbsolute)
 
@@ -223,7 +225,7 @@ object SubagentConf:
       eventBufferDelay = config.finiteDuration("js7.subagent-driver.event-buffer-delay").orThrow,
       stdoutCommitDelay = config.finiteDuration("js7.order.stdout-stderr.commit-delay").orThrow,
       name = name,
-      config)
+      config = config)
 
   private def resolvedConfig(configDir: Path, dataDir: Path, extra: Config, internal: Config)
   : Config =

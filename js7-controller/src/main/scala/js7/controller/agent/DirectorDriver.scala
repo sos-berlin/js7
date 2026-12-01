@@ -37,6 +37,7 @@ import js7.data.item.BasicItemEvent.ItemAttachable
 import js7.data.item.InventoryItemEvent
 import js7.data.order.{OrderEvent, OrderId}
 import js7.data.orderwatch.OrderWatchEvent
+import js7.data.server.ServerSettingEvent
 import js7.data.subagent.SubagentItemStateEvent
 import js7.journal.Journal
 import scala.util.chaining.scalaUtilChainingOps
@@ -304,6 +305,7 @@ private[agent] object DirectorDriver:
     classOf[SubagentItemStateEvent],
     classOf[InventoryItemEvent],
     classOf[OrderWatchEvent],
+    classOf[ServerSettingEvent],
     classOf[ClusterEvent])
 
   def service(

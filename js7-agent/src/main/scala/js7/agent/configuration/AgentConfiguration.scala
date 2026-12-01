@@ -7,6 +7,7 @@ import js7.agent.data.AgentState
 import js7.base.configutils.Configs
 import js7.base.io.JavaResource
 import js7.base.io.file.FileUtils.syntax.*
+import js7.base.io.https.SSLContextProvider
 import js7.base.time.JavaTimeConverters.*
 import js7.base.utils.ScalaUtils.syntax.RichEither
 import js7.base.utils.Tests.isTest
@@ -54,6 +55,9 @@ extends CommonConfiguration:
   def config: Config =
     subagentConf.config
 
+  def maybeSSLContextProvider: Option[SSLContextProvider] =
+    subagentConf.maybeSSLContextProvider
+
   def createDirectories(): Unit =
     subagentConf.finishAndProvideFiles()
     if !exists(stateDirectory) then
@@ -68,7 +72,7 @@ extends CommonConfiguration:
   val directorConf: DirectorConf =
     DirectorConf(
       journalConf,
-      httpsConfig,
+      sslContextProvider,
       RecouplingStreamReaderConfs.fromConfig(config).orThrow,
       RemoteSubagentDriver.Conf.fromConfig(subagentConf, commitDelay = journalConf.delay),
       subagentConf)

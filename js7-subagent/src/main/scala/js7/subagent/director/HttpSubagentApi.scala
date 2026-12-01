@@ -4,7 +4,7 @@ import cats.effect.{IO, ResourceIO}
 import fs2.Stream
 import io.circe.Decoder
 import js7.base.auth.Admission
-import js7.base.io.https.HttpsConfig
+import js7.base.io.https.SSLContextProvider
 import js7.base.problem.Checked
 import js7.base.session.SessionApi
 import js7.base.stream.Numbered
@@ -21,10 +21,10 @@ import scala.reflect.ClassTag
 
 final class HttpSubagentApi private(
   admission: Admission,
-  protected val httpsConfig: HttpsConfig,
+  protected val sslContextProvider: SSLContextProvider,
   protected val name: String,
   protected val actorSystem: ActorSystem)
-extends SubagentApi, SessionApi.HasUserAndPassword, HttpSessionApi, PekkoHttpClient:
+  extends SubagentApi, SessionApi.HasUserAndPassword, HttpSessionApi, PekkoHttpClient:
 
   import admission.uri
 
@@ -86,10 +86,10 @@ extends SubagentApi, SessionApi.HasUserAndPassword, HttpSessionApi, PekkoHttpCli
 object HttpSubagentApi:
   def resource(
     admission: Admission,
-    httpsConfig: HttpsConfig = HttpsConfig.empty,
+    sslContextProvider: SSLContextProvider = SSLContextProvider.empty,
     name: String)
     (using actorSystem: ActorSystem)
   : ResourceIO[HttpSubagentApi] =
     SessionApi.logoutOnRelease:
       IO:
-        HttpSubagentApi(admission, httpsConfig, name, actorSystem)
+        HttpSubagentApi(admission, sslContextProvider, name, actorSystem)

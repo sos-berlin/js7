@@ -11,6 +11,7 @@ import js7.base.configutils.Configs.HoconStringInterpolator
 import js7.base.data.ByteSequence.ops.toAllByteSequenceOps
 import js7.base.fs2utils.Fs2ChunkByteSequence.implicitByteSequence
 import js7.base.fs2utils.StreamExtensions.{interruptWhenF, onStart, stringAsUtf8}
+import js7.base.io.https.SSLContextProvider
 import js7.base.log.Logger
 import js7.base.test.OurAsyncTestSuite
 import js7.base.time.ScalaTime.*
@@ -70,7 +71,11 @@ final class StreamingSupportRouteTest extends OurAsyncTestSuite:
       val serverStreamCanceled = Deferred.unsafe[IO, ExitCase]
 
       def webServerResource(using as: ActorSystem) =
-        PekkoWebServer.service(Seq(WebServerBinding.localhostHttp(port)), config): _ =>
+        PekkoWebServer.service(
+          Seq(WebServerBinding.localhostHttp(port)),
+          SSLContextProvider.empty,
+          config
+        ): _ =>
           object route extends WebLogDirectives:
             val actorSystem = as
             val ioRuntime = StreamingSupportRouteTest.this.ioRuntime

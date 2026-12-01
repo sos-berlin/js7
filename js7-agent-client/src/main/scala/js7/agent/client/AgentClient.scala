@@ -11,7 +11,7 @@ import js7.agent.data.views.AgentOverview
 import js7.agent.data.web.AgentUris
 import js7.base.auth.Admission
 import js7.base.catsutils.CatsEffectExtensions.right
-import js7.base.io.https.HttpsConfig
+import js7.base.io.https.SSLContextProvider
 import js7.base.log.Logger.syntax.*
 import js7.base.log.{BlockingSymbol, Logger}
 import js7.base.monixlike.MonixLikeExtensions.tapError
@@ -124,12 +124,12 @@ object AgentClient:
   private val logger = Logger[this.type]
 
   def apply(admission: Admission, label: String = "Agent",
-    httpsConfig: => HttpsConfig = HttpsConfig.empty)
+    sslContextProvider: => SSLContextProvider = SSLContextProvider.empty)
     (using actorSystem: ActorSystem)
   : AgentClient =
     val a = actorSystem
     val up = admission.userAndPassword
-    def h = httpsConfig  // lazy, to avoid reference when not needed (needed only for https)
+    def h = sslContextProvider  // lazy, to avoid reference when not needed (needed only for https)
     new AgentClient with HttpClusterNodeApi :
       override def close(): Unit =
         logOpenSession()
@@ -137,7 +137,7 @@ object AgentClient:
 
       protected val actorSystem = a
       val baseUri = admission.uri
-      protected def httpsConfig = h
+      protected def sslContextProvider = h
       protected lazy val userAndPassword = up
       protected lazy val name = label
       protected lazy val prefixedUri = baseUri / "agent"
@@ -147,9 +147,9 @@ object AgentClient:
   def resource(
     admission: Admission,
     label: String = "Agent",
-    httpsConfig: => HttpsConfig = HttpsConfig.empty)
+    sslContextProvider: => SSLContextProvider = SSLContextProvider.empty)
     (using ActorSystem)
   : ResourceIO[AgentClient] =
     SessionApi.logoutOnRelease:
       IO:
-        apply(admission, label, httpsConfig)
+        apply(admission, label, sslContextProvider)

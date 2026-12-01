@@ -8,7 +8,7 @@ import js7.base.data.ByteSequence.ops.*
 import js7.base.exceptions.HasIsIgnorableStackTrace
 import js7.base.fs2utils.Fs2ChunkByteSequence.implicitByteSequence
 import js7.base.fs2utils.StreamExtensions.stringAsUtf8
-import js7.base.io.https.HttpsConfig
+import js7.base.io.https.SSLContextProvider
 import js7.base.problem.Checked
 import js7.base.session.SessionApi
 import js7.base.web.HttpClient.liftProblem
@@ -138,14 +138,14 @@ object HttpClusterNodeApi:
   /** Logs out when the resource is being released. */
   def resource(
     admission: Admission,
-    httpsConfig: HttpsConfig,
+    sslContextProvider: SSLContextProvider,
     uriPrefix: String,
     loginDelays: () => Iterator[FiniteDuration] = SessionApi.defaultLoginDelays)
     (using ActorSystem)
   : ResourceIO[HttpClusterNodeApi] =
     for
       httpClient <- PekkoHttpClient
-        .resource(admission.uri, uriPrefixPath = "", httpsConfig, name = "ClusterNode")
+        .resource(admission.uri, uriPrefixPath = "", sslContextProvider, name = "ClusterNode")
       api <- SessionApi.logoutOnRelease:
         IO(HttpClusterNodeApi.Standard(admission, httpClient, uriPrefix, loginDelays))
     yield

@@ -6,6 +6,7 @@ import js7.base.catsutils.CatsEffectExtensions.unsafeRuntime
 import js7.base.log.reader.LogDirectoryMXBean
 import js7.base.service.{MainService, Service}
 import js7.base.utils.ProgramTermination
+import js7.common.https.SSLContextService
 import js7.common.pekkohttp.web.session.{SessionRegister, SimpleSession}
 import js7.common.pekkoutils.Pekkos
 import js7.common.system.startup.ServiceApp
@@ -55,8 +56,12 @@ object Proxy extends ServiceApp:
     for
       given IORuntime <- Resource.eval(IO.unsafeRuntime)
       given ActorSystem <- Pekkos.actorSystemResource("Proxy")
+      conf <-
+        SSLContextService.service(conf.httpsConfig, conf.config).map: o =>
+          conf.copy(
+            maybeSSLContextProvider = Some(o))
       sessionRegister <- SessionRegister.service(SimpleSession(_), conf.config)
-      apisResource = admissionsToApiResource(conf.admissions, conf.httpsConfig)
+      apisResource = admissionsToApiResource(conf.admissions, conf.sslContextProvider)
       controllerApiRegister = new ControllerApiRegister(conf.groupAndProxyId)
       controllerApi <- ControllerApi.resource(
         apisResource,

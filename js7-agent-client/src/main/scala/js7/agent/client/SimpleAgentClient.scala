@@ -2,7 +2,7 @@ package js7.agent.client
 
 import js7.base.auth.UserAndPassword
 import js7.base.configutils.Configs.*
-import js7.base.io.https.HttpsConfig
+import js7.base.io.https.SSLContextProvider
 import js7.base.time.ScalaTime.*
 import js7.base.utils.Closer.syntax.RichClosersAny
 import js7.base.utils.HasCloser
@@ -23,7 +23,7 @@ import scala.concurrent.ExecutionContext
 final class SimpleAgentClient(
   val baseUri: Uri,
   protected val userAndPassword: Option[UserAndPassword],
-  protected val httpsConfig: HttpsConfig = HttpsConfig.empty)
+  protected val sslContextProvider: SSLContextProvider = SSLContextProvider.empty)
   (using ec: ExecutionContext)
 extends HasCloser, AgentClient:
 

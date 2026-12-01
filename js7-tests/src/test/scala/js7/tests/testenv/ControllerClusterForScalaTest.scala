@@ -12,7 +12,7 @@ import js7.base.config.Js7Config
 import js7.base.configutils.Configs.{*, given}
 import js7.base.eventbus.StandardEventBus
 import js7.base.generic.SecretString
-import js7.base.io.https.HttpsConfig
+import js7.base.io.https.SSLContextProvider
 import js7.base.problem.Checked.*
 import js7.base.test.TestCatsEffect
 import js7.base.time.ScalaTime.*
@@ -275,7 +275,7 @@ trait ControllerClusterForScalaTest extends TestCatsEffect:
       clusterWatch <- DirectoryProvider.clusterWatchServiceResource(
         clusterWatchId,
         controllerAdmissions,
-        HttpsConfig.empty,
+        SSLContextProvider.empty,
         clusterWatchConfig,
         onNodeLossEventConfirmRequired =
           case Some(prblm) => IO(eventbus.publish(prblm))

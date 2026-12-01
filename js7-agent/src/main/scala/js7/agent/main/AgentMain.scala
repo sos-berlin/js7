@@ -13,8 +13,4 @@ object AgentMain extends ServiceApp:
   def run(args: List[String]): IO[ExitCode] =
     runService(args, AgentConfiguration.fromCommandLine(_), useLockFile = true):
       conf =>
-        for
-          restartableDirector <- RunningAgent.restartableDirector(conf)(using runtime)
-          _ <- restartableDirector.webServer.restartWhenHttpsChanges
-        yield
-          restartableDirector
+        RunningAgent.restartableDirector(conf)(using runtime)

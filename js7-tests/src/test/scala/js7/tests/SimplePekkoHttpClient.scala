@@ -1,6 +1,6 @@
 package js7.tests
 
-import js7.base.io.https.HttpsConfig
+import js7.base.io.https.SSLContextProvider
 import js7.base.time.ScalaTime.*
 import js7.base.web.Uri
 import js7.common.pekkoutils.Pekkos
@@ -20,7 +20,7 @@ final class SimplePekkoHttpClient(
 extends PekkoHttpClient:
 
   protected val name = label
-  protected val httpsConfig = HttpsConfig.empty
+  protected val sslContextProvider = SSLContextProvider.empty
   implicit val actorSystem: ActorSystem =
     newActorSystem(label, executionContext = ec)
 

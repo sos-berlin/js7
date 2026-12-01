@@ -9,12 +9,13 @@ import js7.base.configutils.Configs
 import js7.base.configutils.Configs.*
 import js7.base.io.JavaResource
 import js7.base.io.file.FileUtils.syntax.*
+import js7.base.io.https.SSLContextProvider
 import js7.base.problem.Checked.*
 import js7.base.time.JavaTimeConverters.*
 import js7.base.utils.Tests.isTest
 import js7.cluster.ClusterConf
 import js7.common.commandline.CommandLineArguments
-import js7.common.configuration.{BasicConfiguration, CommonConfiguration}
+import js7.common.configuration.CommonConfiguration
 import js7.common.pekkohttp.web.data.WebServerPort
 import js7.common.utils.FreeTcpPortFinder.findFreeTcpPort
 import js7.data.controller.{ControllerId, ControllerState}
@@ -35,8 +36,9 @@ final case class ControllerConfiguration(
   pekkoAskTimeout: Timeout,
   clusterConf: ClusterConf,
   name: String,
-  config: Config)
-extends BasicConfiguration, CommonConfiguration:
+  config: Config,
+  maybeSSLContextProvider: Option[SSLContextProvider] = None)
+extends CommonConfiguration:
 
   export clusterConf.js7ServerId
 

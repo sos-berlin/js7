@@ -48,19 +48,19 @@ private final class TestControllerProxy(controllerUri: Uri, httpPort: Int)
         currentState = e.state
       val api = new ControllerApi(apiResource map Nel.one)
       api.controllerProxy(proxyEventBus, eventBus).blockingUse(99.s): proxy =>
-        PekkoWebServer
-          .httpResource(httpPort, ConfigFactory.empty, webServiceRoute(IO(currentState.nn)))
-          .use: _ =>
-            ().tailRecM: _ =>
-              IO:
-                println:
-                  Try(currentState.nn).map: controllerState =>
-                    EventId.toTimestamp(controllerState.eventId).show + " " +
-                      controllerState.idToOrder.size + " orders: " +
-                      controllerState.idToOrder.keys.take(5).map(_.string).mkString(", ")
-                  .fold(identity, identity)
-                Left(())
-              .andWait(1.s)
+        PekkoWebServer.localHttp(httpPort, ConfigFactory.empty):
+          webServiceRoute(IO(currentState.nn))
+        .use: _ =>
+          ().tailRecM: _ =>
+            IO:
+              println:
+                Try(currentState.nn).map: controllerState =>
+                  EventId.toTimestamp(controllerState.eventId).show + " " +
+                    controllerState.idToOrder.size + " orders: " +
+                    controllerState.idToOrder.keys.take(5).map(_.string).mkString(", ")
+                .fold(identity, identity)
+              Left(())
+            .andWait(1.s)
       .guarantee:
         api.stop
     }

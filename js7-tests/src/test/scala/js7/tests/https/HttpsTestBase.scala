@@ -8,7 +8,7 @@ import js7.base.configutils.Configs.*
 import js7.base.generic.SecretString
 import js7.base.io.JavaResource
 import js7.base.io.file.FileUtils.syntax.RichPath
-import js7.base.io.https.{HttpsConfig, KeyStoreRef}
+import js7.base.io.https.{HttpsConfig, KeyStoreRef, SSLContextProvider}
 import js7.base.io.process.Processes.ShellFileExtension as sh
 import js7.base.problem.Checked.Ops
 import js7.base.system.ServerOperatingSystem.operatingSystem
@@ -137,13 +137,17 @@ extends OurTestSuite, BeforeAndAfterAll, ControllerAgentForScalaTest, ProvideAct
     (!controllerHttpsMutual || extraDistringuishedNameUserAndPassword.isDefined) ?
       UserAndPassword(UserId("TEST"), SecretString("TEST-PASSWORD"))
 
-  private lazy val controllerApiHttpsConfig =
+  /** The client's key store and trust store for accessing the Controller. */
+  protected final lazy val controllerApiHttpsConfig: HttpsConfig =
     HttpsConfig(
-      keyStoreRef = Some(KeyStoreRef(clientKeyStore,
+      clientKeyStoreRef = Some(KeyStoreRef(clientKeyStore,
         alias = clientKeyAlias,
         storePassword = SecretString("jobscheduler"),
         keyPassword = SecretString("jobscheduler"))),
       trustStoreRefs = ExportedControllerTrustStoreRef :: Nil)
+
+  private lazy val controllerApiSslContextProvider =
+    SSLContextProvider.static(controllerApiHttpsConfig)
 
   protected final lazy val httpControllerApi =
     new PekkoHttpControllerApi(
@@ -151,7 +155,7 @@ extends OurTestSuite, BeforeAndAfterAll, ControllerAgentForScalaTest, ProvideAct
       standardUserAndPassword,
       actorSystem,
       config,
-      controllerApiHttpsConfig
+      controllerApiSslContextProvider
     ).closeWithCloser
 
   override protected lazy val clusterWatchServiceResource =
@@ -165,7 +169,7 @@ extends OurTestSuite, BeforeAndAfterAll, ControllerAgentForScalaTest, ProvideAct
           Admission(
             Uri(s"https://localhost:$backupHttpsPort"),
             Some(backupUserAndPassword))),
-        controllerApiHttpsConfig)
+        controllerApiSslContextProvider)
 
   protected def serverKeyAlias: Option[String] = None
   override protected final def agentHttps = true

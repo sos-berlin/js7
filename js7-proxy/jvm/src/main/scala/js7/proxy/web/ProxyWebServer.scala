@@ -24,7 +24,9 @@ object ProxyWebServer:
     (using ActorSystem, IORuntime)
   : ResourceIO[PekkoWebServer] =
     val groupAndServerId_ = groupAndServerId
-    PekkoWebServer.service(conf.webServerBindings, conf.config): routeBinding =>
+    PekkoWebServer.service(
+      conf.webServerBindings, conf.sslContextProvider, conf.config
+    ): routeBinding =>
       PekkoWebServer.BoundRoute.simple(conf):
         new ProxyRoute(metrics, sessionRegister):
           protected def commonConf = conf

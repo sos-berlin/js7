@@ -22,12 +22,12 @@ object SubagentWebServer:
     (using actorSystem: ActorSystem,
     ioRuntime: IORuntime)
   : ResourceIO[PekkoWebServer] =
-    PekkoWebServer.service(conf.webServerBindings, conf.config): routeBinding =>
-      new PekkoWebServer.BoundRoute:
-        private val gateKeeperConf =
-          GateKeeper.Configuration.fromConfig(conf.config, SimpleUser.apply,
-            Set(AgentDirectorPermission))
+    val gateKeeperConf =
+      GateKeeper.Configuration.fromConfig(conf.config, SimpleUser.apply,
+        Set(AgentDirectorPermission))
 
+    PekkoWebServer.service(conf.webServerBindings, conf.sslContextProvider, conf.config): routeBinding =>
+      new PekkoWebServer.BoundRoute:
         def serviceName = "Subagent"
 
         def startupSecurityHint(scheme: WebServerBinding) =

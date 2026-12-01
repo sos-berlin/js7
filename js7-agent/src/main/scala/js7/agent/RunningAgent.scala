@@ -284,7 +284,7 @@ object RunningAgent:
     (using ioRuntime: IORuntime)
   : ResourceIO[RunningAgent] =
     Resource.suspend(IO:
-      import conf.{clusterConf, config, httpsConfig, journalLocation}
+      import conf.{clusterConf, config, journalLocation, sslContextProvider}
       val licenseChecker = new LicenseChecker(LicenseCheckContext(conf.configDirectory))
       // TODO Subagent itself should start Director when requested
       val forDirector = subagent.forDirector
@@ -305,7 +305,7 @@ object RunningAgent:
         clusterNode <- ClusterNode.recoveringResource[AgentState](
           pekkoResource = Resource.eval(IO.pure(forDirector.actorSystem)),
           clusterNodeApi = (admission, label, actorSystem) =>
-            AgentClient.resource(admission, label, httpsConfig)(using actorSystem),
+            AgentClient.resource(admission, label, sslContextProvider)(using actorSystem),
           licenseChecker,
           journalLocation, clusterConf, eventIdGenerator, subagent.testEventBus)
         director <- service2(forDirector, clusterNode, subagent.testEventBus, conf, clock)

@@ -60,7 +60,7 @@ trait SubagentForwardRoute extends AgentRouteProvider:
     extractRequest: request =>
       completeIO:
         HttpSubagentApi.resource(
-          admission, agentConfiguration.httpsConfig, name = subagentId.string
+          admission, agentConfiguration.sslContextProvider, name = subagentId.string
         ).use: subagentApi =>
           import subagentApi.implicitSessionToken
           val pekkoUri = admission.uri.asPekko

@@ -2,7 +2,6 @@ package js7.common.pekkohttp.web
 
 import cats.effect.IO
 import cats.effect.unsafe.IORuntime
-import cats.syntax.flatMap.*
 import java.net.{InetAddress, InetSocketAddress}
 import java.nio.file.Files.{createDirectory, createTempDirectory}
 import js7.base.config.Js7Config
@@ -36,7 +35,6 @@ import org.apache.pekko.http.scaladsl.model.{HttpRequest, HttpResponse}
 import org.apache.pekko.http.scaladsl.server.Directives.*
 import org.apache.pekko.http.scaladsl.{ConnectionContext, Http}
 import org.scalatest.BeforeAndAfterAll
-import scala.concurrent.Promise
 import scala.concurrent.duration.Deadline.now
 import scala.util.{Failure, Try}
 
@@ -65,23 +63,24 @@ final class PekkoWebServerHttpsChangeTest extends OurTestSuite, BeforeAndAfterAl
 
   private implicit val testEventBus: StandardEventBus[Any] = new StandardEventBus[Any]
 
+  private val httpsBinding =
+    WebServerBinding.Https(new InetSocketAddress("127.0.0.1", httpsPort), keyStoreRef)
   private lazy val webServer: Allocated[IO, PekkoWebServer] =
     val webServerBindings = Seq(
       WebServerBinding.Http(new InetSocketAddress("127.0.0.1", httpPort)),
-      WebServerBinding.Https(new InetSocketAddress("127.0.0.1", httpsPort), keyStoreRef))
+      httpsBinding)
     val config = config"""
-        js7.web.server.auth.https-client-authentication = off
-        js7.web.server.shutdown-timeout = 10s
-        js7.web.server.shutdown-delay = 500ms
-        js7.directory-watcher.watch-delay = 10ms
-        js7.directory-watcher.directory-silence = 10ms
+      js7.web.server.auth.https-client-authentication = off
+      js7.web.server.shutdown-timeout = 10s
+      js7.web.server.shutdown-delay = 500ms
+      js7.directory-watch.watch-delay = 10ms
+      js7.directory-watch.directory-silence = 10ms
       """.withFallback(Js7Config.defaultConfig)
 
-    PekkoWebServer.service(webServerBindings, config): routeBinding =>
+    PekkoWebServer.withSSLContextService(webServerBindings, config): routeBinding =>
       PekkoWebServer.BoundRoute.simple:
         path("TEST"):
           complete(s"OKAY-${routeBinding.revision}")
-    .flatTap(_.restartWhenHttpsChanges)
     .toAllocated
     .await(99.s)
 
@@ -139,35 +138,20 @@ final class PekkoWebServerHttpsChangeTest extends OurTestSuite, BeforeAndAfterAl
           e.getMessage == "No trusted certificate found"
 
     lazy val changedCert = ChangedKeyStoreResource.readAs[ByteArray]
-    var writtenLength = 0
-    val fileChanged = Promise[Unit]()
-    val restarted = Promise[Unit]()
 
-    "Write some bytes of server certificate, server should not restart" in:
-      testEventBus.subscribe[PekkoWebServer.BeforeRestartEvent.type](_ =>
-        fileChanged.trySuccess(()))
-
-      testEventBus.subscribe[PekkoWebServer.RestartedEvent.type](_ =>
-        restarted.trySuccess(()))
-
-      writtenLength = 3
-      certFile := changedCert.take(writtenLength)
-      fileChanged.future.await(99.s)
+    "Write some bytes of server certificate, the previous certificate is retained" in:
+      certFile := changedCert.take(3)
       sleep(3.s)
+      val e = intercept[javax.net.ssl.SSLHandshakeException]:
+        http
+          .singleRequest(
+            HttpRequest(GET, s"https://localhost:$httpsPort/TEST"),
+            changedHttpsConnectionContext)
+          .await(99.s)
+      succeed
 
-      assert(!restarted.future.isCompleted)
-
-    "Write remaining of server certificate, server should restart" in:
-      if writtenLength == 0 then
-        certFile := changedCert
-      else
-        certFile ++= changedCert.drop(writtenLength)
-      restarted.future.await(99.s)
-
-      // Due to the second change, the SinglePortPekkoWebServer is being restarted twice:
-      // 1) due to surrounding PekkoWebServer
-      // 2) due to a second file change event
-      // Not easy to detect that the second restart is not needed. But it's an unusual case.
+    "Write remaining of server certificate, the new certificate is used without restart" in:
+      certFile := changedCert
       val until = now + 99.s
       var tried: Try[HttpResponse] = Failure(new RuntimeException("??"))
       while now < until && tried.isFailure do
@@ -176,9 +160,11 @@ final class PekkoWebServerHttpsChangeTest extends OurTestSuite, BeforeAndAfterAl
               HttpRequest(GET, s"https://localhost:$httpsPort/TEST"),
               changedHttpsConnectionContext)
             .await(99.s)
+        if tried.isFailure then sleep(100.ms)
       val response = tried.get
       assert(response.status == OK)
-      assert(Set("OKAY-2", "OKAY-3").contains(response.utf8String.await(99.s)))
+      // The web server has not been restarted
+      assert(response.utf8String.await(99.s) == "OKAY-1")
   }
 
 object PekkoWebServerHttpsChangeTest:
