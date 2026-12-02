@@ -36,7 +36,7 @@ object Exceptions:
         Failure(t)
 
   def logException[A](log: LogFunction)(body: => A): A =
-    try 
+    try
       body
     catch
       case RethrowableNonFatal(t) =>
@@ -44,7 +44,7 @@ object Exceptions:
         throw t
 
   def wrapException[A](message: => String)(body: => A): A =
-    try 
+    try
       body
     catch case NonFatal(t) =>
       throw new RuntimeException(s"$message: ${t.toSimplifiedString}", t)
