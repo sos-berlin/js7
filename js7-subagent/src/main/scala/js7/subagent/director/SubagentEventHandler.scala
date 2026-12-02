@@ -11,6 +11,8 @@ import js7.data.event.KeyedEvent.NoKey
 import js7.data.event.{AnyKeyedEvent, EventId, KeyedEvent, Stamped, TsKeyedEvent}
 import js7.data.order.OrderEvent.{OrderProcessed, OrderStdWritten}
 import js7.data.order.{OrderEvent, OrderId}
+import js7.data.server.ServerSettingEvent.{CertificateAdded, CertificateRemoved}
+import js7.data.server.ServerSettingPath
 import js7.data.subagent.SubagentItemStateEvent.SubagentEventsObserved
 import js7.data.subagent.{SubagentDirectorState, SubagentEvent, SubagentId, SubagentItemStateEvent}
 import js7.journal.{CommitOptions, Journal}
@@ -98,6 +100,18 @@ private final class SubagentEventHandler(
       case KeyedEvent(NoKey, event: SubagentEvent.SubagentItemAttached) =>
         logger.debug(event.toShortString)
         IO.pure(None -> IO.unit)
+
+      case KeyedEvent(NoKey, SubagentEvent.SubagentCertificateAdded(role, certificate)) =>
+        IO.pure:
+          Some(stamped.copy(value =
+            ServerSettingPath.subagent(subagentId) <-: CertificateAdded(role, certificate)))
+            -> IO.unit
+
+      case KeyedEvent(NoKey, SubagentEvent.SubagentCertificateRemoved(role, fingerprint)) =>
+        IO.pure:
+          Some(stamped.copy(value =
+            ServerSettingPath.subagent(subagentId) <-: CertificateRemoved(role, fingerprint)))
+            -> IO.unit
 
       case keyedEvent =>
         logger.error(s"Unexpected event: $keyedEvent")

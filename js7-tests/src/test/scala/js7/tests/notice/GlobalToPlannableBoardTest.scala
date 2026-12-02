@@ -22,6 +22,7 @@ import js7.data.order.Order.ExpectingNotices
 import js7.data.order.OrderEvent.{OrderAdded, OrderDeleted, OrderFinished, OrderMoved, OrderNoticePosted, OrderNoticesConsumed, OrderNoticesConsumptionStarted, OrderNoticesExpected, OrderStarted, OrderStateReset, OrderTerminated}
 import js7.data.order.{FreshOrder, OrderEvent, OrderId}
 import js7.data.plan.{PlanId, PlanSchema, PlanSchemaId}
+import js7.data.server.ServerSettingPath
 import js7.data.value.expression.ExprFunction.testing.|=>
 import js7.data.value.expression.ExpressionParser.{expr, exprFunction}
 import js7.data.workflow.instructions.{ConsumeNotices, PostNotices}
@@ -119,7 +120,10 @@ final class GlobalToPlannableBoardTest
         PostNotice(otherPlanId / boardPath / "NOTICE")
       eventWatch.awaitNextKey[OrderFinished](consumingOrderId)
 
+      // The Controller journals its certificates asynchronously after start,
+      // which may fall into this window. They are not relevant here.
       val events = eventWatch.keyedEvents(after = startEventId)
+        .filterNot(_.key.isInstanceOf[ServerSettingPath])
       assert(events.dropWhile(ke => !ke.event.isInstanceOf[OrderAdded]) == Seq(
         postingOrderId <-: OrderAdded(postingWorkflow.id, planId = planId,
           deleteWhenTerminated = true),
@@ -204,7 +208,10 @@ final class GlobalToPlannableBoardTest
         PostNotice(planId / boardPath / "B")
       eventWatch.awaitNextKey[OrderFinished](consumingOrderId)
 
+      // The Controller journals its certificates asynchronously after start,
+      // which may fall into this window. They are not relevant here.
       val events = eventWatch.keyedEvents(after = startEventId)
+        .filterNot(_.key.isInstanceOf[ServerSettingPath])
       assert(events.dropWhile(ke => !ke.event.isInstanceOf[NoticePosted]) == Seq(
         boardPath <-: NoticePosted(PlanId.Global / NoticeKey("2025-01-22A"), Some(ts"2099-01-01T01:00:00Z")),
 

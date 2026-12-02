@@ -46,7 +46,7 @@ extends SubagentEnv:
   : ResourceIO[Subagent] =
     for
       given IORuntime <- OurIORuntime.resource[IO](subagentConf.name, subagentConf.config)
-      subagent <- Subagent
+      (subagent, subagentConf) <- Subagent
         .service(subagentConf, testWiring)
         .evalOn(given_IORuntime.compute)
     yield

@@ -22,7 +22,6 @@ import js7.base.service.Problems.ServiceStoppedProblem
 import js7.base.service.Service
 import js7.base.time.ScalaTime.*
 import js7.base.time.{Timestamp, WallClock}
-import js7.base.utils.Assertions.assertIfStrict
 import js7.base.utils.Atomic.extensions.*
 import js7.base.utils.CatsUtils.syntax.logWhenMethodTakesLonger
 import js7.base.utils.MultipleLinesBracket.{Round, Square, zipWithBracket}
@@ -38,7 +37,7 @@ import js7.journal.file.{Committer, JournalLocation, Snapshotter}
 import js7.journal.problems.Problems.JournalKilledProblem
 import js7.journal.recover.Recovered
 import js7.journal.watch.{JournalEventWatch, JournalingObserver}
-import js7.journal.{EventIdGenerator, Journal, Persist, Persisted}
+import js7.journal.{EventIdGenerator, Journal, Persist, Persisted, StreamableJournal}
 import scala.concurrent.duration.{Deadline, FiniteDuration}
 import scala.language.unsafeNulls
 import scala.util.control.NonFatal
@@ -63,9 +62,10 @@ final class FileJournal[S <: SnapshotableState[S]: Tag] private(
     protected val S: SnapshotableState.Companion[S])
 extends
   Service.StoppableByRequest,
+  Journal[S],
+  StreamableJournal[S](chunkSize = 1000/*???*/),
   Committer[S],
   Snapshotter[S],
-  Journal[S],
   FileJournal.PossibleFailover:
 
   assert(recovered.journalLocation.S eq S)
@@ -191,16 +191,14 @@ extends
 
   protected def persistSingle[E <: Event](persist: Persist[S, E])
   : IO[Checked[Persisted[S, E]]] =
-    assertIfStrict(!persist.commitOptions.commitLater /*not implemented*/)
     enqueue(Chunk.singleton(persist)).flatMap: chunk =>
       val (canceledRef, _, whenPersisted) = chunk(0)
       whenPersisted.get
         .onCancel:
           canceledRef.set(true)
 
-  override protected def persistMultiple[E <: Event](persists: Chunk[Persist[S, E]])
+  protected override def persistMultiple[E <: Event](persists: Chunk[Persist[S, E]])
   : IO[Chunk[Checked[Persisted[S, E]]]] =
-    assertIfStrict(!persists.exists(_.commitOptions.commitLater/*not implemented*/))
     enqueue(persists).flatMap: chunk =>
       // On cancellation, mark the whole chunk as canceled, not only the awaited element.
       chunk.traverse(_.whenPersisted.get)

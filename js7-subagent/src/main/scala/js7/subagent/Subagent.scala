@@ -18,6 +18,7 @@ import js7.base.config.Js7Conf
 import js7.base.configutils.Configs.RichConfig
 import js7.base.crypt.generic.DirectoryWatchingSignatureVerifier
 import js7.base.eventbus.StandardEventBus
+import js7.base.fs2utils.StreamExtensions.>
 import js7.base.io.file.FileUtils.provideFile
 import js7.base.io.file.FileUtils.syntax.*
 import js7.base.io.process.ProcessSignal
@@ -37,18 +38,23 @@ import js7.base.utils.CatsUtils.syntax.RichResource
 import js7.base.utils.ScalaUtils.syntax.*
 import js7.base.utils.{Allocated, Missing, ProgramTermination, ScalaUtils, SetOnce}
 import js7.base.web.Uri
+import js7.common.https.SSLContextService
 import js7.common.pekkohttp.web.PekkoWebServer
 import js7.common.pekkohttp.web.session.SessionRegister
 import js7.common.pekkoutils.Pekkos
 import js7.common.system.ThreadPools.unlimitedExecutionContextResource
 import js7.core.command.CommandMeta
+import js7.core.journal.Journaling.eventCalcsToJournal
 import js7.data.controller.ControllerId
 import js7.data.event.EventId
+import js7.data.event.KeyedEvent.NoKey
 import js7.data.order.OrderEvent.OrderProcessed
 import js7.data.order.{Order, OrderId}
+import js7.data.server.ServerSettingEvent.{CertificateAdded, CertificateEvent, CertificateRemoved}
 import js7.data.subagent.Problems.{SubagentAlreadyDedicatedProblem, SubagentNotDedicatedProblem}
 import js7.data.subagent.SubagentCommand.{DedicateSubagent, ShutDown}
-import js7.data.subagent.{SubagentCommand, SubagentId, SubagentRunId, SubagentState}
+import js7.data.subagent.SubagentEvent.{SubagentCertificateAdded, SubagentCertificateRemoved}
+import js7.data.subagent.{SubagentCommand, SubagentEvent, SubagentId, SubagentRunId, SubagentState}
 import js7.data.value.expression.Expression
 import js7.journal.configuration.JournalConf
 import js7.journal.memory.MemoryJournal
@@ -243,7 +249,7 @@ object Subagent:
 
   def service(conf: SubagentConf, testWiring: TestWiring)
     (using ioRuntime: IORuntime)
-  : ResourceIO[Subagent] =
+  : ResourceIO[(Subagent, SubagentConf)] =
     given config: Config = conf.config
     given ZoneId = ZoneId.systemDefault
     given Scheduler = ioRuntime.scheduler
@@ -291,6 +297,12 @@ object Subagent:
           size = config.getInt("js7.journal.memory.event-count"),
           waitingFor = "Agent Director taking over events,",
           infoLogEvents = JournalConf.infoLogEvents(config))
+        sslContextService <- SSLContextService.service(conf.httpsConfig, conf.config)
+        // Journals the certificates loaded at start (the MemoryJournal is empty),
+        // and later changes
+        _ <- journalCertificates(sslContextService, journal).background
+        conf <- Resource.pure(conf.copy(
+          maybeSSLContextProvider = Some(sslContextService)))
         shuttingDownAtomic <- AtomicCell[IO].of(none[ShutDown]).toResource
         supervisor <- Supervisor[IO]
         subagent <- Service.resource:
@@ -304,7 +316,25 @@ object Subagent:
         _ <- subagentDeferred.complete(subagent).toResource
       yield
         logger.info("Subagent is ready to be dedicated" + "\n" + "─" * 80)
-        subagent
+        subagent -> conf
+
+  /** Journals the Subagent's certificate events for the Director.
+    *
+    * The Subagent does not know its SubagentId before it is dedicated, so the events carry
+    * no ServerSettingPath. The Director translates them to ServerSettingEvents. */
+  private def journalCertificates(
+    sslContextService: SSLContextService,
+    journal: MemoryJournal[SubagentState])
+  : IO[Unit] =
+    sslContextService.journalStream[SubagentState, SubagentEvent](
+      storedCertificates = _.certificates,
+      toEvents = (_, events) => events.map(toSubagentEvent).map(NoKey <-: _)
+    ) > eventCalcsToJournal(journal)
+
+  private def toSubagentEvent(event: CertificateEvent): SubagentEvent =
+    event match
+      case CertificateAdded(role, certificate) => SubagentCertificateAdded(role, certificate)
+      case CertificateRemoved(role, fingerprint) => SubagentCertificateRemoved(role, fingerprint)
 
   private def provideUriFile(conf: SubagentConf, uri: Checked[Uri]): ResourceIO[Path] =
     provideFile[IO](conf.workDirectory / "http-uri")

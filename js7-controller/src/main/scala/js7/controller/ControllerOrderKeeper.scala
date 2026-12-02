@@ -40,6 +40,7 @@ import js7.base.utils.StackTraces.StackTraceThrowable
 import js7.base.utils.Tests.isStrict
 import js7.base.utils.{Allocated, ProgramTermination, SetOnce}
 import js7.cluster.WorkingClusterNode
+import js7.common.https.SSLContextService
 import js7.common.pekkoutils.SupervisorStrategies
 import js7.controller.ControllerOrderKeeper.*
 import js7.controller.agent.AgentDriver.Queueable
@@ -48,8 +49,9 @@ import js7.controller.command.ControllerCommandToEventCalc
 import js7.controller.configuration.ControllerConfiguration
 import js7.controller.problems.{ControllerIsNotReadyProblem, ControllerIsShuttingDownProblem, ControllerIsSwitchingOverProblem}
 import js7.core.command.CommandMeta
+import js7.core.journal.Journaling.eventCalcsToJournal
 import js7.core.problems.ReverseReleaseEventsProblem
-import js7.data.Problems.ClusterModuleShuttingDownProblem
+import js7.data.Problems.{ClusterModuleShuttingDownProblem}
 import js7.data.agent.AgentRefStateEvent.{AgentEventsObserved, AgentMirroredEvent, AgentReady, AgentReset, AgentShutDown, AgentStarted}
 import js7.data.agent.{AgentPath, AgentRef, AgentRefState, AgentRunId}
 import js7.data.board.NoticeEvent.{NoticeDeleted, NoticePosted}
@@ -78,6 +80,8 @@ import js7.data.plan.{PlanId, PlanSchemaId, PlanSchemaState, PlanStatus}
 import js7.data.problems.UserIsNotEnabledToReleaseEventsProblem
 import js7.data.state.OrderEventHandler
 import js7.data.state.OrderEventHandler.FollowUp
+import js7.data.server.ServerSettingEvent.CertificateEvent
+import js7.data.server.{ServerSettingEvent, ServerSettingPath, ServerSettingState}
 import js7.data.subagent.SubagentItemStateEvent.{SubagentEventsObserved, SubagentResetStartedByController}
 import js7.data.subagent.{SubagentBundle, SubagentId, SubagentItem, SubagentItemState, SubagentItemStateEvent}
 import js7.data.workflow.position.WorkflowPosition
@@ -90,6 +94,7 @@ import scala.collection.immutable.VectorBuilder
 import scala.collection.mutable
 import scala.concurrent.duration.*
 import scala.concurrent.{ExecutionContext, Future, Promise}
+import scala.util.chaining.scalaUtilChainingOps
 import scala.util.{Failure, Success, Try}
 
 /**
@@ -259,8 +264,13 @@ extends Stash, JournalingActor[ControllerState, Event]:
 
   journal.untilServiceStopped.productR(IO(self ! Internal.JournalStopped)).unsafeRunAndForget()
 
+  /** Cancels the journaling of the certificates. */
+  private var cancelJournalCertificates: () => Future[Unit] = () => Future.unit
+
   override def postStop(): Unit =
     try
+      // Don't wait for the cancellation, it completes asynchronously
+      cancelJournalCertificates()
       shutdown.close()
       switchover foreach { _.close() }
     finally
@@ -326,6 +336,9 @@ extends Stash, JournalingActor[ControllerState, Event]:
           yield
             coll
       ) { persisted =>
+        // ControllerInitialized has been journaled
+        journalCertificates()
+
         // Now, controllerState.controllerMetaState.controllerId is required for
         // automaticallyAppointConfiguredBackupNode
 
@@ -381,6 +394,44 @@ extends Stash, JournalingActor[ControllerState, Event]:
       sender() ! Status.Failure(ControllerIsNotReadyProblem.throwable)
 
     case msg => notYetReady(msg)
+
+  /** Journals this node's certificates, now and when they change.
+    *
+    * Called when this cluster node has become active, after ControllerInitialized.
+    * The first journaled difference is between the stored and the currently loaded certificates.
+    * Runs until this actor stops (see `postStop`). */
+  private def journalCertificates(): Unit =
+    val path = ServerSettingPath(controllerConfiguration.js7ServerId)
+
+    def storedCertificates(state: ControllerState) =
+      state.keyTo(ServerSettingState).get(path)
+        .fold(Set.empty)(_.certificates)
+
+    def persistEvents(events: Vector[CertificateEvent]): IO[Unit] =
+      journal.persist:
+        _.toServerSettingEvents(path, events)
+      .orThrow.void
+
+    controllerConfiguration.sslContextProvider.match
+      case service: SSLContextService =>
+        service.journalStream[ControllerState, Event](
+          storedCertificates = storedCertificates,
+          toEvents = (state, events) => state.toServerSettingEvents(path, events)
+        ).pipe:
+          eventCalcsToJournal(journal)
+
+      case provider =>
+        // Nothing is watched, the certificates do not change
+        persistEvents:
+          ServerSettingEvent.certificateEvents(
+            storedCertificates(journal.unsafeAggregate()), provider.certificates)
+    .handleError: t =>
+      logger.error(s"Certificates could not be journaled: ${t.toStringWithCauses}", t)
+    .onCancel:
+      IO(logger.debug("Journaling of HTTPS certificates canceled"))
+    .unsafeToFutureCancelable()
+    .pipe: (_, cancel) =>
+      cancelJournalCertificates = cancel
 
   private def notYetReady(message: Any): Unit =
     message match
@@ -544,6 +595,17 @@ extends Stash, JournalingActor[ControllerState, Event]:
                       case ke @ KeyedEvent(_: NoKey, _: ClusterEvent) =>
                         coll:
                           agentPath <-: AgentMirroredEvent(ke)
+
+                      case KeyedEvent(path: ServerSettingPath, event: ServerSettingEvent) =>
+                        // Certificates of the Agent's Subagents
+                        if coll.aggregate.isServerSettingOfAgent(path, agentPath) then
+                          coll:
+                            coll.aggregate.toServerSettingEvents(path, event :: Nil)
+                        else
+                          // An Agent must not change the certificates of other servers
+                          logger.error:
+                            s"$agentPath sent an event for a foreign server, it is ignored: $keyedEvent"
+                          Right(coll)
 
                       case _ =>
                         logger.error:

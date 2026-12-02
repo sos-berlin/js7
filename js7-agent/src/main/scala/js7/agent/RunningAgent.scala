@@ -249,7 +249,7 @@ object RunningAgent:
     (using ioRuntime: IORuntime)
   : ResourceIO[RunningAgent] =
     for
-      subagent <- subagentService(conf, subagentTestWiring)
+      (subagent, conf) <- subagentService(conf, subagentTestWiring)
       director <- service(subagent, conf, testWiring)
     yield
       director
@@ -261,20 +261,24 @@ object RunningAgent:
     (using ioRuntime: IORuntime)
   : ResourceIO[RestartableDirector] =
     for
-      subagent <- subagentService(conf, subagentTestWiring)
+      (subagent, conf) <- subagentService(conf, subagentTestWiring)
       director <- RestartableDirector.service(subagent, conf, testWiring)
     yield
       director
 
   private def subagentService(conf: AgentConfiguration, testWiring: Subagent.TestWiring)
     (using ioRuntime: IORuntime)
-  : ResourceIO[Subagent] =
+  : ResourceIO[(Subagent, AgentConfiguration)] =
     Resource.suspend:
       IO:
         if !StartUp.isMain then logger.debug("JS7 Agent Director is starting ...\n" + "┈" * 80)
         conf.createDirectories()
         conf.journalLocation.deleteJournalIfMarked().orThrow
         Subagent.service(conf.subagentConf, testWiring)
+    .map: (subagent, subagentConf) =>
+      // Replace subagentConf with updated Subagent.conf which references a running
+      // SSLContextService
+      subagent -> conf.copy(subagentConf = subagentConf)
     .evalOn(ioRuntime.compute)
 
   def service(
