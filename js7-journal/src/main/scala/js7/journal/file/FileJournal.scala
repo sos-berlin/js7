@@ -98,6 +98,9 @@ extends
   def isHalted: Boolean =
     isSwitchedOver || isServiceStopping
 
+  def untilHalted: IO[Unit] =
+    IO.race(untilSwitchedOver, untilServiceStopRequested).void
+
   def totalRunningTime: FiniteDuration =
     totalRunningSince.elapsed
 

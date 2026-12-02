@@ -1,11 +1,14 @@
 package js7.journal
 
 import cats.effect.IO
-import js7.base.problem.Checked
+import js7.base.problem.{Checked, Problem}
+import js7.base.service.Problems.ServiceStoppedProblem
 import js7.base.service.Service
+import js7.data.Problems.ClusterNodeHasBeenSwitchedOverProblem
 import js7.data.event.KeyedEvent.NoKey
 import js7.data.event.{Event, EventCalc, JournalId, JournaledState, KeyedEvent, MaybeTsKeyedEvent, NoKeyEvent, Stamped}
 import js7.journal.CommitOptions.Transaction
+import js7.journal.problems.Problems.JournalKilledProblem
 import js7.journal.watch.EventWatch
 import scala.Conversion.into
 import scala.annotation.targetName
@@ -23,6 +26,12 @@ trait Journal[S <: JournaledState[S]] extends Service:
   def unsafeUncommittedAggregate(): S
 
   def isHalted: Boolean
+
+  /** Completes when the journal does not accept events anymore,
+    * because it is stopping or the cluster node has been switched over.
+    *
+    * For a stream of events, which should end then instead of being rejected with a Problem. */
+  def untilHalted: IO[Unit]
 
   def eventWatch: EventWatch
 
@@ -118,3 +127,11 @@ trait Journal[S <: JournaledState[S]] extends Service:
     persist[E](options):
       EventCalc.checked: controllerState =>
         aggregateToEvents(controllerState)
+
+
+object Journal:
+  
+  def isHaltedJournalProblem(problem: Problem): Boolean =
+    problem.is(ServiceStoppedProblem) ||
+      problem.is(JournalKilledProblem) ||
+      problem.is(ClusterNodeHasBeenSwitchedOverProblem)

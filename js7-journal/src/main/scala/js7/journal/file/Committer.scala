@@ -49,6 +49,7 @@ transparent trait Committer[S <: SnapshotableState[S]]:
 
   private val currentService = AsyncVariable(none[Allocated[IO, CommitterService]])
   private var _isSwitchedOver = false
+  private val switchedOver = Deferred.unsafe[IO, Unit]
   private val committerTerminatedUnexpectedly = Deferred.unsafe[IO, Either[Throwable, Unit]]
   private val journalLogger = JournalLogger(conf)
   private val statistics = new Statistics
@@ -62,6 +63,10 @@ transparent trait Committer[S <: SnapshotableState[S]]:
 
   protected final def isSwitchedOver =
     _isSwitchedOver
+
+  /** Completes when ClusterSwitchedOver has been applied and no more events are accepted. */
+  protected final def untilSwitchedOver: IO[Unit] =
+    switchedOver.get
 
   protected final def startCommitter(isStarting: Boolean): IO[Unit] =
     currentService.update:
@@ -267,6 +272,8 @@ transparent trait Committer[S <: SnapshotableState[S]]:
                   IO:
                     logger.debug("ClusterSwitchedOver: no more events are accepted")
                     _isSwitchedOver = true
+                  .productR:
+                    switchedOver.complete(()).void
                 case Some(_: ClusterPassiveLost) =>
                   processingPassiveLost += 1
                   // onPassiveLost should already have switched off acks

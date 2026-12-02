@@ -39,6 +39,12 @@ final class MemoryJournalTest extends OurAsyncTestSuite:
         assert(eventWatch.tornEventId == EventId.BeforeFirst)
         assert(eventWatch.lastAddedEventId == EventId.BeforeFirst)
 
+  "untilHalted never completes" in:
+    journal().use: journal =>
+      journal.untilHalted.as(true).timeoutTo(100.ms, IO.pure(false))
+        .map: halted =>
+          assert(!halted && !journal.isHalted)
+
   "persist" in:
     journal().use: journal =>
       IO:

@@ -57,6 +57,10 @@ extends
 
   def isHalted = false
 
+  /** Never completes. The MemoryJournal accepts events until it is released,
+    * and its users are released before. */
+  val untilHalted: IO[Unit] = IO.never
+
   @TestOnly private[journal] def isEmpty = queue.events.isEmpty
 
   val whenNoFailoverByOtherNode: IO[Unit] = IO.unit

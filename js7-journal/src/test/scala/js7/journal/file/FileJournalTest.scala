@@ -105,6 +105,26 @@ final class FileJournalTest extends OurAsyncTestSuite:
       yield
         assertion
 
+  "untilHalted completes when the journal is stopping" in:
+    val myConfig = FileJournalTest.config
+    val journalResource =
+      for
+        _ <- Environment.registerPure[WallClock](TestWallClock(ts"1970-01-01T00:00:00.001Z"))
+        dir <- temporaryDirectoryResource[IO]("FileJournalTest-")
+        journal <- FileJournal.service(
+          Recovered.noJournalFile(using TestState)(
+            JournalLocation(TestState, dir / "test"), TestState.EmptyVolatile, myConfig),
+          JournalConf.fromConfig(myConfig))
+      yield
+        journal
+    journalResource.allocated.flatMap: (journal, release) =>
+      for
+        haltedBefore <- journal.untilHalted.as(true).timeoutTo(100.ms, IO.pure(false))
+        _ <- release
+        haltedAfter <- journal.untilHalted.as(true).timeoutTo(10.s, IO.pure(false))
+      yield
+        assert(!haltedBefore && haltedAfter && journal.isHalted)
+
   "persist is cancelable" in:
     testJournal(
       TestWallClock(ts"1970-01-01T00:00:00.001Z"),
