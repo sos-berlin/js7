@@ -1,13 +1,12 @@
 package js7.base.catsutils
 
 import cats.effect.Resource.ExitCase
-import cats.Semigroup
+import cats.{Defer, Functor, Semigroup}
 import cats.effect.unsafe.{IORuntime, Scheduler}
 import cats.effect.{Clock, Deferred, Fiber, FiberIO, IO, MonadCancel, Outcome, OutcomeIO, Resource, Sync, SyncIO}
 import cats.syntax.semigroup.*
 import cats.syntax.flatMap.*
 import cats.syntax.functor.*
-import cats.{Defer, Functor}
 import java.util.concurrent.atomic.{AtomicLong, LongAdder}
 import js7.base.catsutils.CatsEffectUtils.{FiberCanceledException, outcomeToEither}
 import js7.base.generic.Completed
@@ -190,12 +189,6 @@ object CatsEffectExtensions:
     /** Catches a Throwable into `Checked[A]`. */
     def catchIntoChecked: IO[Checked[A]] =
       io.attempt.map(either => Checked.fromThrowableEither(either).flatten)
-
-    /** Throw on Left, return Right. */
-    def orThrow: IO[A] =
-      io.flatMap:
-        case Left(problem) => IO.raiseError(problem.throwable)
-        case Right(a) => IO.pure(a)
 
     def guaranteeExceptWhenRight(release: => IO[Unit]): IO[Checked[A]] =
       io

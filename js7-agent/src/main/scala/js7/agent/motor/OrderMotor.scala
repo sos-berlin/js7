@@ -11,8 +11,8 @@ import js7.agent.data.AgentState
 import js7.agent.data.commands.AgentCommand
 import js7.agent.motor.OrderMotor.*
 import js7.base.bean.MBeanUtils.registerMBean
-import js7.base.catsutils.CatsEffectExtensions.{catchIntoChecked, joinStd, orThrow, right, startAndForget}
-import js7.base.catsutils.CatsExtensions.flatMapSome
+import js7.base.catsutils.CatsEffectExtensions.{catchIntoChecked, joinStd, right, startAndForget}
+import js7.base.catsutils.CatsExtensions.{flatMapSome, orThrow}
 import js7.base.log.Logger
 import js7.base.log.Logger.syntax.*
 import js7.base.monixutils.AsyncMap

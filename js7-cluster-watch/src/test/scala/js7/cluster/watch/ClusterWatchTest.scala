@@ -3,7 +3,7 @@ package js7.cluster.watch
 import cats.effect.IO
 import cats.effect.testkit.TestControl
 import cats.effect.unsafe.IORuntime
-import js7.base.catsutils.CatsEffectExtensions.orThrow
+import js7.base.catsutils.CatsExtensions.orThrow
 import js7.base.log.CorrelId
 import js7.base.problem.Checked
 import js7.base.problem.Checked.*

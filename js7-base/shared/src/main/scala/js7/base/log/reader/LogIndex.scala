@@ -10,7 +10,7 @@ import fs2.{Chunk, Stream}
 import java.nio.file.{Files, Path, Paths}
 import java.time.{Instant, ZoneId}
 import java.util.concurrent.ConcurrentSkipListMap
-import js7.base.catsutils.CatsEffectExtensions.orThrow
+import js7.base.catsutils.CatsExtensions.orThrow
 import js7.base.fs2utils.ByteChunksLineSplitter.byteChunksToLines
 import js7.base.fs2utils.Fs2ChunkByteSequence.implicitByteSequence
 import js7.base.fs2utils.Fs2Utils.bytesToPosAndLines

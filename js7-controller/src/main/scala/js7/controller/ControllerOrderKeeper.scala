@@ -13,7 +13,7 @@ import java.time.ZoneId
 import js7.agent.data.commands.AgentCommand
 import js7.agent.data.event.AgentEvent
 import js7.base.catsutils.CatsEffectExtensions.{catchIntoChecked, now, right}
-import js7.base.catsutils.CatsExtensions.{tryIt, untry}
+import js7.base.catsutils.CatsExtensions.{orThrow, tryIt, untry}
 import js7.base.catsutils.SyncDeadline
 import js7.base.configutils.Configs.ConvertibleConfig
 import js7.base.crypt.Signed

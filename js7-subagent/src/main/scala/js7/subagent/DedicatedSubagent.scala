@@ -4,8 +4,8 @@ import cats.effect.unsafe.IORuntime
 import cats.effect.{Deferred, FiberIO, IO, Ref, Resource, ResourceIO}
 import cats.syntax.all.*
 import fs2.concurrent.SignallingRef
-import js7.base.catsutils.CatsEffectExtensions.{joinStd, left, onErrorOrCancel, orThrow, raceMerge, right}
-import js7.base.catsutils.CatsExtensions.flatMapSome
+import js7.base.catsutils.CatsEffectExtensions.{joinStd, left, onErrorOrCancel, raceMerge, right}
+import js7.base.catsutils.CatsExtensions.{flatMapSome, orThrow}
 import js7.base.io.process.ProcessSignal.SIGKILL
 import js7.base.io.process.{ProcessSignal, StdoutOrStderr}
 import js7.base.log.LogLevel.Warn

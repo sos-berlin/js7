@@ -3,7 +3,7 @@ package js7.tests.controller
 import cats.effect.IO
 import java.lang.management.ManagementFactory
 import javax.management.ObjectName
-import js7.base.catsutils.CatsEffectExtensions.orThrow
+import js7.base.catsutils.CatsExtensions.orThrow
 import js7.base.circeutils.CirceUtils.*
 import js7.base.configutils.Configs.HoconStringInterpolator
 import js7.base.data.ByteSequence.ops.*

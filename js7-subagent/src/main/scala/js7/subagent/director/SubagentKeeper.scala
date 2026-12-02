@@ -12,8 +12,8 @@ import com.typesafe.config.ConfigUtil
 import fs2.Stream
 import izumi.reflect.Tag
 import js7.base.auth.{Admission, UserAndPassword}
-import js7.base.catsutils.CatsEffectExtensions.{bothCombined, catchIntoChecked, guaranteeExceptWhenRight, joinStd, orThrow, right, startAndForget}
-import js7.base.catsutils.CatsExtensions.flatMapSome
+import js7.base.catsutils.CatsEffectExtensions.{bothCombined, catchIntoChecked, guaranteeExceptWhenRight, joinStd, right, startAndForget}
+import js7.base.catsutils.CatsExtensions.{orThrow, flatMapSome}
 import js7.base.configutils.Configs.ConvertibleConfig
 import js7.base.generic.SecretString
 import js7.base.io.process.ProcessSignal

@@ -4,7 +4,7 @@ import cats.effect.IO
 import cats.syntax.foldable.*
 import cats.syntax.traverse.*
 import fs2.Pipe
-import js7.base.catsutils.CatsEffectExtensions.orThrow
+import js7.base.catsutils.CatsExtensions.orThrow
 import js7.base.log.Logger
 import js7.base.time.ScalaTime.*
 import js7.data.event.KeyedEvent.NoKey

@@ -4,7 +4,7 @@ import cats.effect.IO
 import fs2.Stream
 import js7.base.Js7Version
 import js7.base.auth.Admission
-import js7.base.catsutils.CatsEffectExtensions.orThrow
+import js7.base.catsutils.CatsExtensions.orThrow
 import js7.base.configutils.Configs.*
 import js7.base.fs2utils.StreamExtensions.*
 import js7.base.generic.Completed

@@ -7,7 +7,8 @@ import cats.syntax.parallel.*
 import com.typesafe.config.{Config, ConfigFactory}
 import java.util.concurrent.CyclicBarrier
 import js7.base.BuildInfo
-import js7.base.catsutils.CatsEffectExtensions.{left, orThrow}
+import js7.base.catsutils.CatsExtensions.orThrow
+import js7.base.catsutils.CatsEffectExtensions.left
 import js7.base.catsutils.Environment
 import js7.base.configutils.Configs.HoconStringInterpolator
 import js7.base.io.file.FileUtils

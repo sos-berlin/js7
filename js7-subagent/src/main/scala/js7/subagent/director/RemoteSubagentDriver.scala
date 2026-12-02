@@ -4,7 +4,8 @@ import cats.effect.{Deferred, FiberIO, IO, Ref, Resource, ResourceIO}
 import cats.syntax.flatMap.*
 import com.typesafe.config.Config
 import js7.base.Js7Version
-import js7.base.catsutils.CatsEffectExtensions.*
+import js7.base.catsutils.CatsEffectExtensions.{catchIntoChecked, left, right, startAndForget}
+import js7.base.catsutils.CatsExtensions.orThrow
 import js7.base.configutils.Configs.RichConfig
 import js7.base.crypt.Signed
 import js7.base.io.process.ProcessSignal

@@ -4,7 +4,7 @@ import cats.effect.IO
 import cats.syntax.traverse.*
 import fs2.Stream
 import js7.agent.TestAgent
-import js7.base.catsutils.CatsEffectExtensions.orThrow
+import js7.base.catsutils.CatsExtensions.orThrow
 import js7.base.catsutils.UnsafeMemoizable.unsafeMemoize
 import js7.base.configutils.Configs.HoconStringInterpolator
 import js7.base.test.OurTestSuite

@@ -8,6 +8,7 @@ import cats.syntax.functor.*
 import cats.syntax.parallel.*
 import cats.syntax.traverse.*
 import cats.{Applicative, ApplicativeError, Functor, Monad, MonadError, Parallel, Traverse}
+import js7.base.problem.Checked
 import scala.util.{Failure, Success, Try}
 
 object CatsExtensions:
@@ -81,3 +82,11 @@ object CatsExtensions:
           body
         else
           F.pure(A.empty)
+
+
+  extension [F[_], A](fa: F[Checked[A]])
+    /** Throw on Left, otherwise return Right. */
+    def orThrow(using F: MonadError[F, Throwable]): F[A] =
+      fa.flatMap:
+        case Left(problem) => F.raiseError(problem.throwable)
+        case Right(a) => F.pure(a)
