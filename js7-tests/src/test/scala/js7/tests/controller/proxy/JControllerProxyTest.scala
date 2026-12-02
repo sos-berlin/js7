@@ -87,7 +87,7 @@ final class JControllerProxyTest extends OurTestSuite, DirectoryProviderForScala
   "cancel startProxy" in:
     val admissions = List(JAdmission.of("http://127.0.0.1:0", JCredentials.noCredentials)).asJava
     autoClosing(JProxyContext()): context =>
-      val api = context.newControllerApi(admissions, JHttpsConfig.empty)
+      val api = context.newControllerApi(admissions)
       val future = api.startProxyAwaitCoupling()
       Try(future.get(2, SECONDS)) match
         case Failure(_: TimeoutException) =>

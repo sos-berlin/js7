@@ -10,7 +10,6 @@ import js7.base.log.LogLevel;
 import js7.base.log.reader.KeyedLogLine;
 import js7.data.node.Js7ServerId;
 import js7.data_for_java.auth.JAdmission;
-import js7.data_for_java.auth.JHttpsConfig;
 import js7.proxy.javaapi.JControllerProxy;
 import js7.proxy.javaapi.JProxyContext;
 import js7.proxy.javaapi.log.JLogSelection;
@@ -181,7 +180,6 @@ final class JLogFileTester {
             JProxyContext.run(Optional.empty(), ConfigFactory.empty(), jProxyContext ->
                 jProxyContext.runControllerApi(
                     admissions,
-                    JHttpsConfig.empty(),
                     jControllerApi ->
                         jControllerApi.runControllerProxy(body)));
     }

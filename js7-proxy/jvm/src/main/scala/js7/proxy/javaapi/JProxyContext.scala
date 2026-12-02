@@ -14,7 +14,7 @@ import js7.base.auth.Admission
 import js7.base.catsutils.CatsEffectExtensions.{run, unsafeRuntime}
 import js7.base.catsutils.{OurIORuntime, OurIORuntimeRegister}
 import js7.base.config.Js7Conf
-import js7.base.io.https.{HttpsConfig, SSLContextProvider}
+import js7.base.io.https.HttpsConfig
 import js7.base.log.Logger
 import js7.base.log.Logger.syntax.*
 import js7.base.log.reader.{LogDirectoryMXBean, LogIndexConf}
@@ -26,6 +26,7 @@ import js7.base.utils.Atomic.extensions.:=
 import js7.base.utils.CatsUtils.*
 import js7.base.utils.JavaUtils.{-->, Void}
 import js7.base.utils.Tests.isTest
+import js7.common.https.SSLContextService
 import js7.common.message.ProblemCodeMessages
 import js7.common.pekkoutils.Pekkos
 import js7.common.system.startup.LibrarySupport
@@ -48,7 +49,8 @@ import scala.jdk.OptionConverters.*
 final class JProxyContext private(
   groupAndProxyId: Option[GroupAndProxyId],
   val config: Config,
-  actorSystem: ActorSystem)
+  actorSystem: ActorSystem,
+  sslContextService: SSLContextService)
   (using val ioRuntime: IORuntime)
 extends AutoCloseable:
 
@@ -116,11 +118,10 @@ extends AutoCloseable:
   @javaApi
   def runControllerApi[A](
     admissions: java.lang.Iterable[JAdmission],
-    httpsConfig: JHttpsConfig,
     body: JControllerApi --> CompletableFuture[A])
   : CompletableFuture[A] =
     CompletableFuture.supplyAsync: () =>
-      newControllerApi(admissions, httpsConfig)
+      newControllerApi(admissions)
     .thenCompose: jControllerApi =>
       body(jControllerApi)
         .thenCompose: result =>
@@ -130,15 +131,10 @@ extends AutoCloseable:
             CompletableFuture.failedFuture(throwable)
 
   /** For Scala usage. */
-  def controllerApiResource(
-    admissions: Nel[Admission],
-    httpsConfig: HttpsConfig = HttpsConfig.empty)
-  : ResourceIO[JControllerApi] =
+  def controllerApiResource(admissions: Nel[Admission]): ResourceIO[JControllerApi] =
     Resource.make(
       acquire = IO:
-        newControllerApi(
-          admissions.toList.map(JAdmission(_)).asJava,
-          JHttpsConfig(httpsConfig)))(
+        newControllerApi(admissions.toList.map(JAdmission(_)).asJava))(
       release = api =>
         IO.fromCompletableFuture:
           IO:
@@ -151,12 +147,11 @@ extends AutoCloseable:
     */
   @javaApi @Nonnull
   def newControllerApi(
-    @Nonnull admissions: java.lang.Iterable[JAdmission],
-    @Nonnull httpsConfig: JHttpsConfig = JHttpsConfig.empty)
+    @Nonnull admissions: java.lang.Iterable[JAdmission])
   : JControllerApi =
     val apiResource = admissionsToApiResource(
       admissions = Nel.unsafe(admissions.asScala.map(_.asScala).toList),
-      SSLContextProvider.dynamic(httpsConfig.asScala)
+      sslContextService
     )(using actorSystem)
     val api = new ControllerApi(apiResource, proxyConf, Some(_controllerApiRegister))
     new JControllerApi(api, config)
@@ -182,7 +177,17 @@ object JProxyContext:
     config: Config,
     body: JProxyContext --> CompletableFuture[A])
   : CompletableFuture[A] =
-    start(groupAndProxyId, config)
+    run(groupAndProxyId, config, JHttpsConfig.empty, body)
+
+  /** Runs `body` with an own [[JProxyContext]]. */
+  @javaApi
+  def run[A](
+    groupAndProxyId: Optional[GroupAndProxyId],
+    config: Config,
+    httpsConfig: JHttpsConfig,
+    body: JProxyContext --> CompletableFuture[A])
+  : CompletableFuture[A] =
+    start(groupAndProxyId, config, httpsConfig)
       .thenCompose: jProxyContext =>
         body(jProxyContext)
           .thenCompose: result =>
@@ -192,10 +197,13 @@ object JProxyContext:
               CompletableFuture.failedFuture(throwable)
 
   @TestOnly
-  def apply(groupAndProxyId: Option[GroupAndProxyId] = None, config: Config = ConfigFactory.empty)
+  def apply(
+    groupAndProxyId: Option[GroupAndProxyId] = None,
+    httpsConfig: HttpsConfig = HttpsConfig.empty,
+    config: Config = ConfigFactory.empty)
     (using IORuntime)
   : JProxyContext =
-    resource(groupAndProxyId, config = config)
+    resource(groupAndProxyId, httpsConfig, config)
       .allocated.map: (jCtx, release) =>
         jCtx.setReleaser(release, SyncIO.unit)
         jCtx
@@ -211,10 +219,27 @@ object JProxyContext:
     start(Optional.empty(), config)
 
   @javaApi
+  def start(httpsConfig: JHttpsConfig)
+  : CompletableFuture[JProxyContext] =
+    start(ConfigFactory.empty(), httpsConfig)
+
+  @javaApi
   def start(groupAndProxyId: Optional[GroupAndProxyId], config: Config)
   : CompletableFuture[JProxyContext] =
+    start(groupAndProxyId, config, JHttpsConfig.empty)
+
+  @javaApi
+  def start(config: Config, httpsConfig: JHttpsConfig)
+  : CompletableFuture[JProxyContext] =
+    start(Optional.empty(), config, httpsConfig)
+
+  /** @param httpsConfig the HTTPS key and trust stores for the [[JControllerApi]]s of this context.
+    *                    Changed certificate files are used without restart. */
+  @javaApi
+  def start(groupAndProxyId: Optional[GroupAndProxyId], config: Config, httpsConfig: JHttpsConfig)
+  : CompletableFuture[JProxyContext] =
     val ((ioRuntime, resource), releaseRuntime) =
-      resourceWithIORuntime(groupAndProxyId.toScala, config).allocated.run()
+      resourceWithIORuntime(groupAndProxyId.toScala, httpsConfig.asScala, config).allocated.run()
     given IORuntime = ioRuntime
     resource.allocated.map: (jCtx, release) =>
       jCtx.setReleaser(release, releaseRuntime)
@@ -223,6 +248,7 @@ object JProxyContext:
 
   private def resourceWithIORuntime(
     groupAndProxyId: Option[GroupAndProxyId] = None,
+    httpsConfig: HttpsConfig = HttpsConfig.empty,
     config: Config = ConfigFactory.empty,
     computeExecutor: Option[Executor] = None)
   : Resource[SyncIO, (IORuntime, ResourceIO[JProxyContext])] =
@@ -236,17 +262,19 @@ object JProxyContext:
       ioRuntime <-
         OurIORuntime.resource[SyncIO](ThreadPoolName, config_, computeExecutor = computeExecutor)
     yield
-      ioRuntime -> resource_(groupAndProxyId, config_)
+      ioRuntime -> resource2(groupAndProxyId, httpsConfig, config_)
 
   def resource(
     groupAndProxyId: Option[GroupAndProxyId] = None,
+    httpsConfig: HttpsConfig = HttpsConfig.empty,
     config: Config = ConfigFactory.empty)
   : ResourceIO[JProxyContext] =
-    resource_(groupAndProxyId, configWithDefaults(config))
+    resource2(groupAndProxyId, httpsConfig, configWithDefaults(config))
 
-  private def resource_(
-    groupAndProxyId: Option[GroupAndProxyId] = None,
-    config: Config = ConfigFactory.empty)
+  private def resource2(
+    groupAndProxyId: Option[GroupAndProxyId],
+    httpsConfig: HttpsConfig,
+    config: Config)
   : ResourceIO[JProxyContext] =
     Resource.suspend:
       IO.unsafeRuntime.map: ioRuntime =>
@@ -256,8 +284,10 @@ object JProxyContext:
           _ <- Js7Conf.registerInEnvironment[IO](env, config)
           actorSystem <- Pekkos.actorSystemResource("JS7-Proxy", config)
           _ <- LibrarySupport.service(config, useOwnResponsivenessMeter = true) // FIXME
+          sslContextService <- SSLContextService.service(httpsConfig, config)
           result <- Resource.make(
-            acquire = IO(new JProxyContext(groupAndProxyId, config, actorSystem)))(
+            acquire = IO:
+              new JProxyContext(groupAndProxyId, config, actorSystem, sslContextService))(
             release = _.releaseMe)
         yield
           result

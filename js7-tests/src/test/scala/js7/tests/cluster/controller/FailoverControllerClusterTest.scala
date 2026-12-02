@@ -27,7 +27,7 @@ import js7.data.node.NodeId
 import js7.data.order.OrderEvent.{OrderFinished, OrderProcessingStarted}
 import js7.data.order.{FreshOrder, OrderId}
 import js7.data.value.NumberValue
-import js7.data_for_java.auth.{JAdmission, JHttpsConfig}
+import js7.data_for_java.auth.JAdmission
 import js7.journal.file.JournalFiles
 import js7.journal.file.JournalFiles.extensions.*
 import js7.proxy.javaapi.{JControllerApi, JProxyContext}
@@ -58,8 +58,7 @@ abstract class FailoverControllerClusterTest protected extends ControllerCluster
 
     try
       jControllerApi = jProxyContext.newControllerApi(
-        controllerAdmissions.map(JAdmission(_)).toList.asJava,
-        JHttpsConfig.empty)
+        controllerAdmissions.map(JAdmission(_)).toList.asJava)
       val clusterWatchService =
         jControllerApi.startClusterWatch(
           clusterWatchId = ClusterWatchId("CLUSTER-WATCH"),

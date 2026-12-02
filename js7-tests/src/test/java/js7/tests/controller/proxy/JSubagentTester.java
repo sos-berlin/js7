@@ -121,9 +121,9 @@ final class JSubagentTester
     static void run(List<JAdmission> admissions, JHttpsConfig httpsConfig) throws Exception {
         try (JStandardEventBus<ProxyEvent> proxyEventBus = new JStandardEventBus<>(ProxyEvent.class)) {
             try (CouplingState couplingState = new CouplingState(proxyEventBus)) {
-                try (JProxyContext context = JProxyContext.start().get()) {
+                try (JProxyContext context = JProxyContext.start(httpsConfig).get()) {
                     CompletableFuture<JControllerProxy> whenStarted = context
-                        .newControllerApi(admissions, httpsConfig)
+                        .newControllerApi(admissions)
                         .startProxy(proxyEventBus);
 
                     // Avoid deadlock while blocking for firstProblem but whenStarted failed

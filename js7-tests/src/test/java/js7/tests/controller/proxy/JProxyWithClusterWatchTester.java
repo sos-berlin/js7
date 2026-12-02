@@ -30,8 +30,8 @@ final class JProxyWithClusterWatchTester
     static void test(List<JAdmission> admissions, JHttpsConfig httpsConfig)
         throws Exception
     {
-        try (JProxyContext context = JProxyContext.start().get()) {
-            JControllerApi controllerApi = context.newControllerApi(admissions, httpsConfig);
+        try (JProxyContext context = JProxyContext.start(httpsConfig).get()) {
+            JControllerApi controllerApi = context.newControllerApi(admissions);
 
             var eventBus =
                 new JStandardEventBus<>(new StandardEventBus<>(ClusterNodeLostEventNotConfirmedProblem.class));

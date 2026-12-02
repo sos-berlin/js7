@@ -1,14 +1,17 @@
 package js7.tests.controller.proxy;
 
+import java.security.cert.X509Certificate;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 import js7.base.problem.Problem;
 import js7.data.controller.ControllerCommand.NoOperation;
+import js7.data.node.Js7ServerId;
 import js7.data_for_java.auth.JAdmission;
 import js7.data_for_java.auth.JHttpsConfig;
 import js7.data_for_java.controller.JControllerCommand;
+import js7.data_for_java.server.JServerCertificate;
 import js7.proxy.data.event.ProxyEvent;
 import js7.proxy.javaapi.JControllerApi;
 import js7.proxy.javaapi.JControllerProxy;
@@ -36,6 +39,7 @@ class JControllerProxyTester
     private void test(List<String> itemJsons, List<String> manyItemJsons) throws Exception {
         testJsonCommand();
         testHttpGet();
+        testHttpsCertificates();
         JControllerProxyRepoTester repoTester = new JControllerProxyRepoTester(proxy);
         repoTester.addTamperedItems(manyItemJsons);
         repoTester.addItems(itemJsons);
@@ -66,6 +70,45 @@ class JControllerProxyTester
             .getOrElseThrow(Problem::toRuntimeException);
     }
 
+    /** Checks the Java API of the HTTPS certificates.
+     * The test environment gives the Controller a key store and a trust store, even when it
+     * uses HTTP. */
+    private void testHttpsCertificates() throws InterruptedException {
+        List<JServerCertificate> certificates = awaitHttpsCertificates();
+        assertThat(certificates.isEmpty(), equalTo(false));
+
+        boolean primaryControllerHasServerCertificate = false;
+        for (JServerCertificate o : certificates) {
+            Js7ServerId serverId = o.serverId();
+            X509Certificate certificate = o.certificate();
+            assertThat(certificate.getNotAfter() != null, equalTo(true));
+            // A Java enum, usable in a switch
+            switch (o.role()) {
+                case Server:
+                    if (serverId.equals(Js7ServerId.primaryController)) {
+                        primaryControllerHasServerCertificate = true;
+                    }
+                    break;
+                case Client:
+                case Trusted:
+                    break;
+            }
+        }
+        assertThat(primaryControllerHasServerCertificate, equalTo(true));
+    }
+
+    /** The Controller journals its certificates after start. */
+    private List<JServerCertificate> awaitHttpsCertificates() throws InterruptedException {
+        for (int i = 0; i < 100; i++) {
+            List<JServerCertificate> certificates = proxy.httpsCertificates();
+            if (!certificates.isEmpty()) {
+                return certificates;
+            }
+            Thread.sleep(100);
+        }
+        return proxy.httpsCertificates();
+    }
+
     private void testHttpGet() {
         String overview = await(api.httpGetJson("/controller/api"));
         assertThat(overview.contains("\"id\":\"Controller\""), equalTo(true));
@@ -77,9 +120,9 @@ class JControllerProxyTester
     {
         try (JStandardEventBus<ProxyEvent> proxyEventBus = new JStandardEventBus<>(ProxyEvent.class)) {
             try (CouplingState couplingState = new CouplingState(proxyEventBus)) {
-                try (JProxyContext context = JProxyContext.start().get()) {
+                try (JProxyContext context = JProxyContext.start(httpsConfig).get()) {
                     CompletableFuture<JControllerProxy> whenStarted = context
-                        .newControllerApi(admissions, httpsConfig)
+                        .newControllerApi(admissions)
                         .startProxy(proxyEventBus);
 
                     // Avoid deadlock while blocking for firstProblem but whenStarted failed

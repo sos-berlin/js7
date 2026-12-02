@@ -458,7 +458,7 @@ object JControllerApi:
     * Short form of:
     * <pre>
     * JProxyContext.run(config, proxyContext ->
-    *   proxyContext.runControllerApi(admissions, httpConfig, controllerApi ->
+    *   proxyContext.runControllerApi(admissions, controllerApi ->
     *     body(controllerApi)))
     * </pre>
     *
@@ -475,7 +475,8 @@ object JControllerApi:
     JProxyContext.run(
       groupAndProxyId,
       config,
-      _.runControllerApi(admissions, httpsConfig, body))
+      httpsConfig,
+      _.runControllerApi(admissions, body))
 
   /** For Scala usage.
     *
@@ -495,13 +496,13 @@ object JControllerApi:
 
   //def resource(
   //  admissions: Nel[Admission],
-  //  httpsConfig: HttpsConfig = HttpsConfig.empty,
+  //  sslContextProvider: HttpsConfig = HttpsConfig.empty,
   //  config: Config = Js7Config.defaultConfig)
   //  (using ActorSystem)
   //: ResourceIO[JControllerApi] =
   //  for
   //    given IORuntime <- Resource.eval(environment[IORuntime])
   //    controllerApi <- ControllerApi.resource(
-  //      admissionsToApiResource(admissions, httpsConfig))
+  //      admissionsToApiResource(admissions, sslContextProvider))
   //  yield
   //    JControllerApi(controllerApi, config)

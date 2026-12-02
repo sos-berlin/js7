@@ -11,7 +11,6 @@ import js7.data.order.OrderEvent;
 import js7.data.order.OrderId;
 import js7.data_for_java.auth.JAdmission;
 import js7.data_for_java.auth.JCredentials;
-import js7.data_for_java.auth.JHttpsConfig;
 import js7.data_for_java.controller.JControllerState;
 import js7.proxy.data.event.ProxyEvent;
 import js7.proxy.javaapi.JControllerProxy;
@@ -73,7 +72,7 @@ public final class TestJControllerProxy
                 out::println);
 
             JControllerProxy proxy = context
-                .newControllerApi(admissions, JHttpsConfig.empty())
+                .newControllerApi(admissions)
                 .startProxy(proxyEventBus)
                 .get(99, SECONDS);
             try {
