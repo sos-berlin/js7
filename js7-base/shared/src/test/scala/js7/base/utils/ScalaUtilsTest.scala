@@ -240,6 +240,14 @@ final class ScalaUtilsTest extends OurAsyncTestSuite:
       assert(non.merge(2.some)(_ + _) == 2.some)   // Cats .map2 would return None
       assert(1.some.merge(2.some)(_ + _) == 3.some)      // Like Cats .map2
 
+    "foldMap" in:
+      assert("A".some.foldMap(_ + "*") == "A*")
+      assert(none[String].foldMap(_ + "*") == "")
+
+      assert(Monoid[Int].empty == 0)
+      assert(1.some.foldMap(_ + 3) == 4)
+      assert(none[Int].foldMap(_ + 3) == 0)
+
     "foldMapI" in:
       assert("A".some.foldMapI(_ + "*") == "A*")
       assert(none[String].foldMapI(_ + "*") == "")
