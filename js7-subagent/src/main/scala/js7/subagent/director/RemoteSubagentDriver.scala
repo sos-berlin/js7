@@ -22,19 +22,19 @@ import js7.base.time.ScalaTime.*
 import js7.base.time.Timestamp
 import js7.base.utils.CatsUtils.syntax.logWhenItTakesLonger
 import js7.base.utils.ScalaUtils.syntax.*
-import js7.base.utils.{AsyncLock, DelayConf, SetOnce}
+import js7.base.utils.{AsyncLock, DelayConf, Delayer, SetOnce}
 import js7.base.version.Version
 import js7.base.web.HttpClient
 import js7.common.http.configuration.RecouplingStreamReaderConf
 import js7.common.system.PlatformInfos.currentPlatformInfo
 import js7.data.controller.ControllerId
-import js7.data.event.{EventId, KeyedEvent}
+import js7.data.event.{AnyKeyedEvent, EventId, KeyedEvent, Stamped}
 import js7.data.item.{InventoryItemKey, ItemRevision, SignableItem}
 import js7.data.order.OrderEvent.OrderProcessed
 import js7.data.order.{Order, OrderId, OrderOutcome}
 import js7.data.other.HeartbeatTiming
 import js7.data.subagent.Problems.{ProcessLostDueToResetProblem, ProcessLostDueToRestartProblem, ProcessLostProblem, SubagentIsShuttingDownProblem, SubagentNotDedicatedProblem, SubagentShutDownBeforeProcessStartProblem}
-import js7.data.subagent.SubagentCommand.{AttachSignedItem, CoupleDirector, DedicateSubagent, KillProcess, ReleaseEvents, StartOrderProcess}
+import js7.data.subagent.SubagentCommand.{AttachSignedItem, CoupleDirector, DedicateSubagent, DetachProcessedOrders, KillProcess, ReleaseEvents, StartOrderProcess}
 import js7.data.subagent.SubagentItemStateEvent.{SubagentCouplingFailed, SubagentDedicated, SubagentDied, SubagentReset, SubagentRestarted}
 import js7.data.subagent.{SubagentCommand, SubagentDirectorState, SubagentItem, SubagentItemState, SubagentRunId}
 import js7.data.workflow.Workflow
@@ -71,6 +71,11 @@ extends
   private val initiallyCoupled = SetOnce[SubagentRunId]
   private val attachedItemKeys = AsyncVariable(Map.empty[InventoryItemKey, Option[ItemRevision]])
   @volatile private var lastSubagentRunId: Option[SubagentRunId] = None
+  /** The SubagentRunId of the last successful CoupleDirector. */
+  @volatile private var coupledSubagentRunId: Option[SubagentRunId] = None
+  /** The Subagent understands DetachProcessedOrders. Otherwise, ReleaseEvents detaches.
+    * COMPATIBLE with v2.9.1: A Subagent v2.9.1 does not understand DetachProcessedOrders. */
+  @volatile private var subagentDetachesProcessedOrders = false
   @volatile private var shuttingDown = false
   /** Dedicated or coupled, maybe still without heartbeat. */
   @volatile private var isDedicatedOrCoupledForReset = false
@@ -92,7 +97,7 @@ extends
     Service:
       RemoteSubagentEventListener(
         subagentId, conf, recouplingStreamReaderConf, api, journal,
-        onOrderProcessed, eventReleaser.releaseInBackground, onSubagentDied, dedicateOrCouple,
+        onOrderProcessed, releaseEvents, onSubagentDied, dedicateOrCouple,
         emitSubagentCouplingFailed, () => isCoupled, untilServiceStopRequested)
     .allocated.flatMap: (eventListener, releaseEventListener) =>
       _eventListener = eventListener
@@ -227,14 +232,20 @@ extends
           .ifPersisted: _ =>
             IO:
               lastSubagentRunId = Some(response.subagentRunId)
+              // COMPATIBLE with v2.9.1: Until CoupleDirector tells us, we expect a Subagent v2.9.1
+              subagentDetachesProcessedOrders = false
               shuttingDown = false
           .rightAs(response)
 
   private def couple(subagentRunId: SubagentRunId, eventId: EventId): IO[Checked[EventId]] =
     logger.traceIO:
       cancelAndFailWhenStopping:
-        val cmd = CoupleDirector(subagentId, subagentRunId, eventId, conf.heartbeatTiming)
-        ().tailRecM: _ =>
+        (subagentRunId, eventId).tailRecM: (subagentRunId, eventId) =>
+          val cmd = CoupleDirector(subagentId, subagentRunId, eventId, conf.heartbeatTiming,
+            // When coupling the first time, we don't know the processed Orders
+            // which have not yet been detached. So we let the Subagent detach them.
+            // Later, no StartOrderProcess command must be in flight, so only the first time.
+            detachProcessedOrdersUntilEventId = !coupledSubagentRunId.contains(subagentRunId))
           api.login(onlyIfNotLoggedIn = true)
             .productR:
               api.executeSubagentCommand(Numbered(0, cmd))
@@ -249,18 +260,25 @@ extends
                   dedicate.flatMap:
                     case Left(problem) =>
                       logger.warn(s"DedicateSubagent failed: $problem")
-                      IO.left(()).andWait(reconnectErrorDelay)
+                      IO.left(subagentRunId -> eventId).andWait(reconnectErrorDelay)
                     case Right(response) =>
-                      IO.right(response.subagentRunId -> response.subagentEventId)
+                      // Couple the new SubagentRunId, too (required to tell the Subagent our mode
+                      // and to learn the Director's version for compatibility)
+                      IO.left(response.subagentRunId -> response.subagentEventId)
 
               case Left(problem) =>
                 logger.warn(s"CoupleDirector failed: $problem")
                 emitSubagentCouplingFailed(Some(problem))
-                  .as(Left(()))
+                  .as(Left(subagentRunId -> eventId))
                   .andWait(reconnectErrorDelay)
 
-              case Right(_) =>
-                IO.right(subagentRunId -> eventId)
+              case Right(response) =>
+                IO:
+                  coupledSubagentRunId = Some(subagentRunId)
+                  // COMPATIBLE with v2.9.1
+                  subagentDetachesProcessedOrders =
+                    DetachProcessedOrders.isKnownBy(response.version)
+                  Right(subagentRunId -> eventId)
         .flatTap: (subagentRunId, _) =>
           IO.defer:
             shuttingDown = false
@@ -346,10 +364,14 @@ extends
       .flatMapT: deferred =>
         orderToExecuteDefaultArguments(order)
           .flatMapT: defaultArguments =>
-            // The Subagent must have detached a previous Order with same OrderId (when releasing
-            // the OrderProcessed event) before it accepts a new StartOrderProcess for the same
-            // Order
-            eventReleaser.awaitReleased(order.id) *>
+            // The Subagent must have detached a previous Order with same OrderId before it
+            // accepts a new StartOrderProcess for the same Order.
+            // A queued DetachProcessedOrders command precedes this StartOrderProcess command.
+            // COMPATIBLE with v2.9.1: A Subagent v2.9.1 detaches when releasing the OrderProcessed
+            // event.
+            IO.unlessA(subagentDetachesProcessedOrders):
+              eventReleaser.awaitReleased(order.id)
+            *>
               cmdDispatcher.executeCommand:
                 StartOrderProcess(order, defaultArguments, timeoutAt)
           .catchIntoChecked
@@ -384,6 +406,35 @@ extends
           .orThrow
           .productR:
             deferred.complete(orderProcessed).void
+
+  /** Called after the events have been persisted, before the OrderProcessed follow-ups. */
+  private def releaseEvents(stampedEvents: Vector[Stamped[AnyKeyedEvent]], lastEventId: EventId)
+  : IO[Unit] =
+    detachProcessedOrders(stampedEvents, lastEventId) *>
+      eventReleaser.releaseInBackground(stampedEvents, lastEventId)
+
+  /** Enqueues DetachProcessedOrders for the processed Orders until `lastEventId`.
+    *
+    * The command queue is processed sequentially. So, DetachProcessedOrders follows a
+    * maybe still repeated StartOrderProcess, which the Subagent still detects as a duplicate.
+    * And DetachProcessedOrders precedes the next StartOrderProcess of the same Order,
+    * because the follow-ups of OrderProcessed run after this.
+    */
+  private def detachProcessedOrders(
+    stampedEvents: Vector[Stamped[AnyKeyedEvent]],
+    lastEventId: EventId)
+  : IO[Unit] =
+    IO.defer:
+      IO.whenA(subagentDetachesProcessedOrders
+        && stampedEvents.exists(_.value.event.isInstanceOf[OrderProcessed])
+      ):
+        // Enqueue immediately, await the response in background
+        cmdDispatcher.enqueueCommand(DetachProcessedOrders(lastEventId))
+          .flatMap { response =>
+            response.handleProblem: problem =>
+              logger.warn(s"DetachProcessedOrders => $problem")
+            .startAndForget
+          }
 
   /** Doesn't block the caller, runs in background. */
   def killProcess(orderId: OrderId, signal: ProcessSignal): IO[Unit] =
@@ -461,12 +512,29 @@ extends
     subagentRunId: SubagentRunId,
     processingAllowed: Switch.ReadOnly)
   : IO[Checked[Unit]] =
-    IO.defer:
-      //val heartbeatTimeoutElapsed = scheduler.now + RemoteSubagentEventListener.heartbeatTiming.longHeartbeatTimeout
-      val retryAfterError = new RetryAfterError(processingAllowed.whenOff)
-      val command = numberedCommand.value
-      lazy val commandString = numberedCommand.copy(value = command.toShortString).toString
-      logger.traceIO("postQueuedCommand", commandString):
+    val command = numberedCommand.value
+    lazy val commandString = numberedCommand.copy(value = command.toShortString).toString
+    logger.traceIO("postQueuedCommand", commandString):
+      DelayConf.default.run[IO]: delayer =>
+        val retryAfterError = new RetryAfterError(processingAllowed.whenOff, delayer)
+        var isRetry = false
+
+        // For a StartOrderProcess command: the Deferred awaiting the OrderProcessed event
+        val orderProcessedDeferred = command match
+          case command: StartOrderProcess => orderToDeferred.get(command.orderId)
+          case _ => None
+
+        // When a failed StartOrderProcess command has reached the Subagent despite the error,
+        // the OrderProcessed event may arrive before the command is repeated.
+        // COMPATIBLE with v2.9.1: Then a Subagent v2.9.1, which detaches the Order with
+        // ReleaseEvents, would no longer detect the duplicate and would start the process again.
+        // (A Subagent detaching with DetachProcessedOrders detects the duplicate.)
+        def isObsoleteRetry = isRetry &&
+          command.match
+            case command: StartOrderProcess =>
+              orderToDeferred.get(command.orderId) != orderProcessedDeferred
+            case _ => false
+
         ().tailRecM: _ =>
           // TODO Use processingAllowed when Order is being canceled
           currentSubagentItemState
@@ -476,21 +544,35 @@ extends
                 if isStopped || !subagentItemState.subagentRunId.contains(subagentRunId) then
                   logger.debug(s"postQueuedCommand($commandString) stopped")
                   IO.right(())
+                else if isObsoleteRetry then
+                  logger.debug:
+                    s"postQueuedCommand($commandString) is not repeated because the Order has been processed"
+                  IO.right(())
                 else
                   dependentSignedItems(command).flatMapT: signedItems =>
                     postQueuedCommand2(numberedCommand, signedItems)
+            .attempt
             .flatMap:
-              case checked @ Left(problem) =>
+              case Left(throwable) =>
+                // An exception means, it is unclear whether the Subagent has executed the command,
+                // for example after a TCP "Connection reset" (JS-2291).
+                // The Subagent executes a repeated command idempotently, so we repeat it.
+                // A missing item is a Problem, not an exception, and is not repeated.
+                isRetry = true
+                retryAfterError(Problem.reverseThrowable(throwable))
+
+              case Right(checked @ Left(problem)) =>
                 if HttpClient.isTemporaryUnreachableStatus(problem.httpStatusCode) then
                   // We don't check the error type,
                   // because it seems impossible to properly detect recoverable errors.
                   // Instead, we repeat the command until we are being stopped due
                   // to heartbeat timeout detection or other reason.
+                  isRetry = true
                   retryAfterError(problem)
                 else
                   IO.right(checked)
 
-              case checked @ Right(_) =>
+              case Right(checked @ Right(_)) =>
                 IO.right(checked)
         .flatMap:
           case Left(SubagentNotDedicatedProblem) =>
@@ -534,7 +616,7 @@ extends
           case Right(()) => IO.right(())
   end postQueuedCommand
 
-  private final class RetryAfterError(whenStopped: IO[Unit]):
+  private final class RetryAfterError(whenStopped: IO[Unit], delayer: Delayer[IO]):
     private val startedAt = now
     private var lastWarning: Option[String] = None
     private var warningCount = 0
@@ -557,7 +639,7 @@ extends
         else
           lastWarning = Some(warning)
           logger.warn(s"Retry warning #$warningCount: $warning")
-        IO.sleep(tryPostErrorDelay) // Retry
+        delayer.sleep // Retry
           .as(Left(()))
 
   private def postQueuedCommand2(
@@ -613,7 +695,6 @@ extends
 
 object RemoteSubagentDriver:
   private val reconnectErrorDelay = 5.s/*TODO*/
-  private val tryPostErrorDelay = 5.s/*TODO*/
   private val MinimumSubagentVersion = Version.mayThrow("2.8.1")
 
   private[director] def service[S <: SubagentDirectorState[S]](

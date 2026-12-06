@@ -16,7 +16,7 @@ import js7.base.utils.ScalaUtils.syntax.{RichString, *}
 import js7.core.command.CommandMeta
 import js7.data.event.KeyedEvent.NoKey
 import js7.data.subagent.SubagentCommand
-import js7.data.subagent.SubagentCommand.{AttachSignedItem, CoupleDirector, DedicateSubagent, KillProcess, NoOperation, ReleaseEvents, ShutDown, StartOrderProcess}
+import js7.data.subagent.SubagentCommand.{AttachSignedItem, CoupleDirector, DedicateSubagent, DetachProcessedOrders, KillProcess, NoOperation, ReleaseEvents, ShutDown, StartOrderProcess}
 import js7.data.subagent.SubagentEvent.SubagentItemAttached
 import js7.subagent.SubagentCommandExecutor.*
 
@@ -74,13 +74,20 @@ private[subagent] final class SubagentCommandExecutor(
 
           case cmd: CoupleDirector =>
             IO(subagent.checkedDedicatedSubagent)
-              .flatMapT(_.executeCoupleDirector(cmd))
+              .flatMapT:
+                _.executeCoupleDirector(cmd,
+                  directorDetachesProcessedOrders =
+                    meta.clientVersion.exists(DetachProcessedOrders.isKnownBy))
               .rightAs(CoupleDirector.Response(Js7Version))
 
           case cmd: ShutDown =>
             supervisor.supervise:
               subagent.shutdown(cmd, meta)
             .as(Right(SubagentCommand.Accepted))
+
+          case DetachProcessedOrders(untilEventId) =>
+            subagent.detachProcessedOrders(untilEventId)
+              .rightAs(SubagentCommand.Accepted)
 
           case ReleaseEvents(eventId) =>
             subagent.releaseEvents(eventId)

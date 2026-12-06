@@ -83,11 +83,17 @@ object SubagentCommand extends CommonCommand.Companion:
           DedicateSubagent(subagentId, agentPath, agentRunId, controllerId)
 
 
+  /** @param detachProcessedOrdersUntilEventId Only for a Director knowing DetachProcessedOrders:
+    *   Detach the processed Orders whose OrderProcessed event is not after `eventId`.
+    *   The Director sets this when coupling the first time after its start, because it does not
+    *   know the Orders which a previous run of the Director has not yet detached.
+    */
   final case class CoupleDirector(
     subagentId: SubagentId,
     subagentRunId: SubagentRunId,
     eventId: EventId,
-    heartbeatTiming: HeartbeatTiming)
+    heartbeatTiming: HeartbeatTiming,
+    detachProcessedOrdersUntilEventId: Boolean = false)
   extends SubagentCommand:
     type Response = CoupleDirector.Response
 
@@ -137,6 +143,32 @@ object SubagentCommand extends CommonCommand.Companion:
   extends OrderCommand:
     type Response = Accepted
 
+  /** Detaches the processed Orders whose OrderProcessed event is not after `untilEventId`,
+    * and terminates their StartOrderProcess idempotency detection.
+    *
+    * The Director sends this command after an OrderProcessed event via the command queue.
+    * So it follows a maybe still repeated StartOrderProcess command, and precedes the next
+    * StartOrderProcess command of the same Order.
+    *
+    * The command is idempotent: a repetition does not detach a later processed Order,
+    * because its OrderProcessed event is after `untilEventId`.
+    * (Since v2.9.2)
+    */
+  final case class DetachProcessedOrders(untilEventId: EventId)
+  extends Queueable:
+    type Response = Accepted
+
+  object DetachProcessedOrders:
+    /** Whether a Director or Subagent of `version` knows DetachProcessedOrders (since v2.9.2).
+      *
+      * 2.9.2-SNAPSHOT knows it, but a 2.9.1.1 hotfix does not.
+      *
+      * COMPATIBLE with v2.9.1: A Director or Subagent v2.9.1 detaches processed Orders with
+      * ReleaseEvents.
+      */
+    def isKnownBy(version: Version): Boolean =
+      version.isAtLeast("2.9.2")
+
   final case class ShutDown(
     processSignal: Option[ProcessSignal] = None,
     dropEventsAfter: Option[FiniteDuration] = None,
@@ -153,11 +185,12 @@ object SubagentCommand extends CommonCommand.Companion:
     implicit val jsonCodec: Codec.AsObject[ShutDown] = deriveConfiguredCodec
 
   /** Some outer component no longer needs the events until (including) the given `untilEventId`.
-   * JS7 may delete these events to reduce the journal,
-   * keeping all events after `untilEventId`.
-   * The command MUST also be issued after OrderProcessed to release the OrderId.
-   * This is to detect a duplicate (idempotent) StartOrderProcess command.
-   */
+    * JS7 may delete these events to reduce the journal,
+    * keeping all events after `untilEventId`.
+    * If the Director does not detach with DetachProcessedOrders (COMPATIBLE with v2.9.1),
+    * the command MUST also be issued after OrderProcessed to release the OrderId.
+    * This is to detect a duplicate (idempotent) StartOrderProcess command.
+    */
   final case class ReleaseEvents(untilEventId: EventId)
   extends Queueable:
     type Response = Accepted
@@ -168,10 +201,11 @@ object SubagentCommand extends CommonCommand.Companion:
   implicit val jsonCodec: TypedJsonCodec[SubagentCommand] = TypedJsonCodec[SubagentCommand](
     Subtype(deriveCodec[Batch]),
     Subtype[DedicateSubagent],
-    Subtype(deriveCodec[CoupleDirector]),
+    Subtype(deriveConfiguredCodec[CoupleDirector]),
     //Subtype(deriveCodec[AttachItem]),
     Subtype[AttachSignedItem],
     Subtype(deriveCodec[StartOrderProcess]),
+    Subtype(deriveCodec[DetachProcessedOrders]),
     Subtype(deriveCodec[ReleaseEvents]),
     Subtype[ShutDown],
     Subtype(deriveCodec[KillProcess]),

@@ -68,6 +68,8 @@ extends Service.StoppableByRequest:
   private val jobKeyToJobDriver = AsyncMap[JobKey, JobDriver]
   private val orderIdToJobDriver = AsyncMap.stoppable[OrderId, JobDriver]()
   private val orderToProcessing = AsyncMap.stoppable[OrderId, Processing]()
+  /** COMPATIBLE with v2.9.1: A Director v2.9.1 detaches processed Orders with ReleaseEvents. */
+  @volatile private var releaseEventsDetaches = true
   private val stopParams = Ref.unsafe[IO, StopParams](StopParams())
   //private val director = AsyncVariable(none[Allocated[IO, DirectorRegisterable]])
   private var _isUsed = false
@@ -118,7 +120,7 @@ extends Service.StoppableByRequest:
         orderToProcessing.initiateStopWithProblem(SubagentIsShuttingDownProblem)
       .productR:
         awaitOrderAcknowledgements *>
-          // Await process termination and DetachProcessedOrder commands
+          // Await process termination and DetachProcessedOrders (or ReleaseEvents) commands
           orderToProcessing.whenStopped
             .logWhenItTakesLonger("Director-acknowledged Order processes")
 
@@ -173,7 +175,11 @@ extends Service.StoppableByRequest:
   //        .as(Left(AgentDirectorIsStartingProblem))
   //  }
 
-  def executeCoupleDirector(cmd: CoupleDirector): IO[Checked[Unit]] =
+  /** @param directorDetachesProcessedOrders The Director knows DetachProcessedOrders.
+    *   COMPATIBLE with v2.9.1: A Director v2.9.1 detaches processed Orders with ReleaseEvents.
+    */
+  def executeCoupleDirector(cmd: CoupleDirector, directorDetachesProcessedOrders: Boolean)
+  : IO[Checked[Unit]] =
     IO:
       for
         _ <- checkSubagentId(cmd.subagentId)
@@ -181,10 +187,15 @@ extends Service.StoppableByRequest:
         _ <- journal.eventWatch.checkEventId(cmd.eventId)
       yield ()
     .flatMapT: _ =>
-      if cmd.eventId == EventId.BeforeFirst then
-        IO.right(())
-      else
-        releaseEvents(cmd.eventId)
+      IO.defer:
+        releaseEventsDetaches = !directorDetachesProcessedOrders // COMPATIBLE with v2.9.1
+        if cmd.eventId == EventId.BeforeFirst then
+          IO.right(())
+        else
+          releaseEvents(cmd.eventId).flatMapT: _ =>
+            IO.whenA(directorDetachesProcessedOrders && cmd.detachProcessedOrdersUntilEventId):
+              detachProcessedOrders(cmd.eventId)
+            .map(Right(_))
 
   private def checkSubagentId(requestedSubagentId: SubagentId): Checked[Unit] =
     (requestedSubagentId == subagentId) !!
@@ -370,10 +381,19 @@ extends Service.StoppableByRequest:
       persistedQueue.waitUntil(eventId)
         .logWhenItTakesLonger(s"releaseEvents($eventId)")
         .productR:
-          detachProcessedOrders(eventId)
+          IO.whenA(releaseEventsDetaches): // COMPATIBLE with v2.9.1
+            detachProcessedOrders2(eventId)
         .map(Right(_))
 
-  private def detachProcessedOrders(eventId: EventId): IO[Unit] =
+  /** Detach the processed Orders whose OrderProcessed event is not after `eventId`,
+    * terminating the StartOrderProcess idempotency detection. */
+  def detachProcessedOrders(eventId: EventId): IO[Unit] =
+    persistedQueue.waitUntil(eventId)
+      .logWhenItTakesLonger(s"detachProcessedOrders($eventId)")
+      .productR:
+        detachProcessedOrders2(eventId)
+
+  private def detachProcessedOrders2(eventId: EventId): IO[Unit] =
     IO.uncancelable: _ =>
       persistedQueue.takeOrderIdsUntil(eventId).flatMap: orderIds =>
         orderIds.traverse: orderId =>
@@ -494,8 +514,8 @@ private object DedicatedSubagent:
     val acknowledged = Deferred.unsafe[IO, Unit]
 
 
-  /** Links `OrderProcessed` events with its `EventId` such that `ReleaseEvents` can
-    * release `Order`, too. */
+  /** Links `OrderProcessed` events with its `EventId` such that `DetachProcessedOrders` (or
+    * `ReleaseEvents`, COMPATIBLE with v2.9.1) can detach the `Order`. */
   private final class PersistedQueue(eventIdSignal: SignallingRef[IO, EventId]):
     private val queue = mutable.Queue.empty[(eventId: EventId, processedOrderId: OrderId)]
 

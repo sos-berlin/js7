@@ -205,6 +205,10 @@ extends MainService, Service.StoppableByRequest:
     subagent.checkedDedicatedSubagent.traverse:
       _.killProcess(orderId, signal)
 
+  def detachProcessedOrders(untilEventId: EventId): IO[Checked[Unit]] =
+    IO(checkedDedicatedSubagent).flatMapT:
+      _.detachProcessedOrders(untilEventId).map(Right(_))
+
   def releaseEvents(eventId: EventId): IO[Checked[Unit]] =
     IO(checkedDedicatedSubagent).flatMapT:
       _.releaseEvents(eventId)

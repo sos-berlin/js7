@@ -83,7 +83,10 @@ extends SubagentDriver, Service.StoppableByRequest:
     journal.aggregate.map:
       _.idToSubagentItemState(subagentId).eventId
     .flatMap: eventId =>
-      releaseEvents(eventId) *>
+      // After a fail-over or switch-over, the Director which has been active before may not
+      // have detached all processed Orders.
+      detachProcessedOrders(eventId) *>
+        releaseEvents(eventId) *>
         observeEvents(eventId)
           .startAndForget
 
@@ -105,7 +108,11 @@ extends SubagentDriver, Service.StoppableByRequest:
       // We have no handling for orderId. Each call is a ReleaseEvents command, and releasing an
       // older EventId after a newer one fails with UnknownEventId. The call without OrderId
       // releases the last EventId of the chunk, which covers all Orders.
-      releaseEvents = (stampedKeyedEvents, lastEventId) => releaseEvents(lastEventId)
+      releaseEvents = (stampedKeyedEvents, lastEventId) =>
+        IO.whenA(stampedKeyedEvents.exists(_.value.event.isInstanceOf[OrderProcessed])):
+          detachProcessedOrders(lastEventId)
+        *>
+          releaseEvents(lastEventId)
     ):
       case stamped @ Stamped(_, _, KeyedEvent(NoKey, SubagentEvent.SubagentShutdown)) =>
         IO.pure:
@@ -233,6 +240,13 @@ extends SubagentDriver, Service.StoppableByRequest:
       // TODO Stop postQueuedCommand loop for this OrderId
       .handleProblem: problem =>
         logger.error(s"killProcess $orderId => $problem")
+
+  /** After OrderProcessed, terminate the StartOrderProcess idempotency detection. */
+  private def detachProcessedOrders(untilEventId: EventId): IO[Unit] =
+    executeCommand:
+      SubagentCommand.DetachProcessedOrders(untilEventId)
+    .rightAs(())
+    .orThrow
 
   private def releaseEvents(eventId: EventId): IO[Unit] =
     executeCommand:

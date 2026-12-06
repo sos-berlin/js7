@@ -13,7 +13,7 @@ import js7.data.controller.{ControllerId, ControllerState}
 import js7.data.event.{EventId, JournalId}
 import js7.data.order.{Order, OrderId}
 import js7.data.other.HeartbeatTiming
-import js7.data.subagent.SubagentCommand.{AttachSignedItem, CoupleDirector, DedicateSubagent, KillProcess, ShutDown, StartOrderProcess}
+import js7.data.subagent.SubagentCommand.{AttachSignedItem, CoupleDirector, DedicateSubagent, DetachProcessedOrders, KillProcess, ShutDown, StartOrderProcess}
 import js7.data.value.expression.ExpressionParser.expr
 import js7.data.workflow.position.Position
 import js7.data.workflow.{Workflow, WorkflowPath}
@@ -70,6 +70,26 @@ final class SubagentCommandTest extends OurTestSuite:
           SubagentId("SUBAGENT"),
           SubagentRunId(Base64UUID.zero),
           1001,
+          HeartbeatTiming(1234.ms, 12345.ms),
+          detachProcessedOrdersUntilEventId = true),
+        json"""{
+          "TYPE": "CoupleDirector",
+          "subagentId": "SUBAGENT",
+          "subagentRunId": "AAAAAAAAAAAAAAAAAAAAAA",
+          "eventId": 1001,
+          "heartbeatTiming": {
+            "heartbeat": 1.234,
+            "heartbeatTimeout": 12.345
+          },
+          "detachProcessedOrdersUntilEventId": true
+        }""")
+
+      // COMPATIBLE with v2.9.1
+      testJsonDecoder[SubagentCommand](
+        CoupleDirector(
+          SubagentId("SUBAGENT"),
+          SubagentRunId(Base64UUID.zero),
+          1001,
           HeartbeatTiming(1234.ms, 12345.ms)),
         json"""{
           "TYPE": "CoupleDirector",
@@ -120,6 +140,23 @@ final class SubagentCommandTest extends OurTestSuite:
     //      }
     //    }""")
     //}
+
+    "DetachProcessedOrders.isKnownBy" in:
+      assert(!DetachProcessedOrders.isKnownBy(Version("2.9.1")))
+      assert(!DetachProcessedOrders.isKnownBy(Version("2.9.1.1")))
+      assert(!DetachProcessedOrders.isKnownBy(Version("2.8.99")))
+      assert(DetachProcessedOrders.isKnownBy(Version("2.9.2-SNAPSHOT")))
+      assert(DetachProcessedOrders.isKnownBy(Version("2.9.2")))
+      assert(DetachProcessedOrders.isKnownBy(Version("2.10.0")))
+      assert(DetachProcessedOrders.isKnownBy(Version("3.0.0")))
+
+    "DetachProcessedOrders" in:
+      testJson[SubagentCommand](
+        DetachProcessedOrders(EventId(1001)),
+        json"""{
+          "TYPE": "DetachProcessedOrders",
+          "untilEventId": 1001
+        }""")
 
     "ShutDown" in:
       testJson[SubagentCommand](

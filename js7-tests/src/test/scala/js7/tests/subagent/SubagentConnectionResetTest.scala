@@ -3,12 +3,14 @@ package js7.tests.subagent
 import java.io.IOException
 import java.net.{ServerSocket, Socket, SocketException, SocketTimeoutException}
 import java.nio.charset.StandardCharsets.ISO_8859_1
-import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.TimeUnit.SECONDS
+import java.util.concurrent.{ConcurrentLinkedQueue, CountDownLatch}
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 import js7.base.configutils.Configs.HoconStringInterpolator
 import js7.base.log.Logger
 import js7.base.problem.Checked.*
 import js7.base.test.OurTestSuite
+import js7.base.time.ScalaTime.*
 import js7.base.web.Uri
 import js7.common.utils.FreeTcpPortFinder.findFreeTcpPort
 import js7.data.order.OrderEvent.{OrderFinished, OrderProcessed, OrderStdoutWritten}
@@ -140,6 +142,42 @@ final class SubagentConnectionResetTest extends OurTestSuite, SubagentTester:
       case o: OrderProcessed => o.outcome
     assert(outcomes == Seq(OrderOutcome.succeeded))
 
+  "Response lost, and the released OrderProcessed overtakes the repeated StartOrderProcess" in:
+    // The repeated StartOrderProcess is still on its way, when the process terminates.
+    // The Director releases the OrderProcessed event (ReleaseEvents has its own channel),
+    // before the repeated StartOrderProcess arrives at the Subagent.
+    // The Subagent must still detect the duplicate StartOrderProcess,
+    // because it detaches the Order not with ReleaseEvents but with DetachProcessedOrders,
+    // which follows the repeated StartOrderProcess in the command queue.
+    controller.resetLastWatchedEventId()
+    TestSemaphoreJob.reset()
+    val orderId = OrderId("OVERTAKING-RELEASE")
+    val resetCountBefore = proxy.resetCount
+
+    runSubagent(bareSubagentItem): _ =>
+      proxy.resetNextStartOrderProcess(1, loseResponse = true)
+      val hold = proxy.holdNextStartOrderProcess()
+      controller.addOrderBlocking(FreshOrder(orderId, workflow.path))
+
+      // The job is still running when the Director repeats the StartOrderProcess
+      hold.awaitHeld()
+      assert(proxy.resetCount - resetCountBefore == 1)
+
+      // Two permits, so that a duplicate process would not block
+      TestSemaphoreJob.continue(2)
+      controller.awaitNextKey[OrderProcessed](orderId)
+      sleep(1.s) // Let ReleaseEvents arrive at the Subagent
+
+      hold.release()
+      controller.awaitNextKey[OrderFinished](orderId)
+
+    val events = eventWatch.eventsByKey[OrderEvent](orderId)
+    // The repeated command must not start the job a second time
+    assert(events.count(_.isInstanceOf[OrderStdoutWritten]) == 1)
+    val outcomes = events.collect:
+      case o: OrderProcessed => o.outcome
+    assert(outcomes == Seq(OrderOutcome.succeeded))
+
 
 object SubagentConnectionResetTest:
   private val logger = Logger[this.type]
@@ -155,12 +193,14 @@ object SubagentConnectionResetTest:
   /** A TCP proxy, which forwards bytes unchanged,
     * but aborts the connection (TCP RST) when it sees a StartOrderProcess command,
     * either before forwarding the request or, with `loseResponse`, before forwarding the response.
+    * After the resets, it may hold back the next StartOrderProcess command.
     *
     * The proxy recognizes the command in the first bytes of a request,
     * so it does not parse HTTP completely. */
   private final class ResettingProxy(listenPort: Int, targetPort: Int) extends AutoCloseable:
     private val server = ServerSocket(listenPort)
     private val toReset = AtomicInteger(0)
+    @volatile private var nextHold: Option[Hold] = None
     @volatile private var loseResponse = false
     private val _resetNanos = ConcurrentLinkedQueue[Long]()
     @volatile private var closed = false
@@ -177,6 +217,12 @@ object SubagentConnectionResetTest:
     def resetNextStartOrderProcess(n: Int, loseResponse: Boolean = false): Unit =
       this.loseResponse = loseResponse
       toReset.set(n)
+
+    /** Hold back the next StartOrderProcess command (after the resets) until released. */
+    def holdNextStartOrderProcess(): Hold =
+      val hold = Hold()
+      nextHold = Some(hold)
+      hold
 
     def resetCount: Int =
       _resetNanos.size
@@ -216,19 +262,25 @@ object SubagentConnectionResetTest:
       var n = in.read(buffer)
       while n != -1 do
         var data = buffer.take(n)
-        if isCommandPost(data) && toReset.get > 0 then
+        if isCommandPost(data) && (toReset.get > 0 || nextHold.isDefined) then
           data = readMore(client, data)
-          if asString(data).contains("StartOrderProcess")
-            && toReset.getAndUpdate(n => (n - 1) max 0) > 0 then
-            if loseResponse then
-              // Forward the request, but reset the connection when the response arrives
-              resetOnResponse.set(true)
+          if asString(data).contains("StartOrderProcess") then
+            if toReset.getAndUpdate(n => (n - 1) max 0) > 0 then
+              if loseResponse then
+                // Forward the request, but reset the connection when the response arrives
+                resetOnResponse.set(true)
+              else
+                _resetNanos.add(System.nanoTime)
+                logger.info("ResettingProxy: ⚡ Resetting connection due to StartOrderProcess")
+                abort(client)
+                abort(upstream)
+                return
             else
-              _resetNanos.add(System.nanoTime)
-              logger.info("ResettingProxy: ⚡ Resetting connection due to StartOrderProcess")
-              abort(client)
-              abort(upstream)
-              return
+              for hold <- nextHold do
+                nextHold = None
+                logger.info("ResettingProxy: ⏸ Holding back StartOrderProcess")
+                hold.hold()
+                logger.info("ResettingProxy: ▶ Forwarding StartOrderProcess")
         out.write(data)
         out.flush()
         n = in.read(buffer)
@@ -291,3 +343,18 @@ object SubagentConnectionResetTest:
         override def run() = body
       thread.setDaemon(true)
       thread.start()
+
+
+  private final class Hold:
+    private val held = CountDownLatch(1)
+    private val released = CountDownLatch(1)
+
+    def awaitHeld(): Unit =
+      assert(held.await(99, SECONDS), "StartOrderProcess has not been held back")
+
+    def release(): Unit =
+      released.countDown()
+
+    private[SubagentConnectionResetTest] def hold(): Unit =
+      held.countDown()
+      released.await(99, SECONDS)
