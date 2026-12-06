@@ -21,7 +21,7 @@ import js7.base.time.ScalaTime.*
 import js7.base.time.Timestamp
 import js7.base.utils.CatsUtils.syntax.logWhenItTakesLonger
 import js7.base.utils.ScalaUtils.syntax.*
-import js7.base.utils.{AsyncLock, DelayConf, SetOnce}
+import js7.base.utils.{AsyncLock, DelayConf, Delayer, SetOnce}
 import js7.base.version.Version
 import js7.base.web.HttpClient
 import js7.common.http.configuration.RecouplingStreamReaderConf
@@ -443,12 +443,28 @@ extends SubagentDriver, Service.TrivialReleasable, SubagentEventListener:
     subagentRunId: SubagentRunId,
     processingAllowed: Switch.ReadOnly)
   : IO[Checked[Unit]] =
-    IO.defer:
-      //val heartbeatTimeoutElapsed = scheduler.now + SubagentEventListener.heartbeatTiming.longHeartbeatTimeout
-      val retryAfterError = new RetryAfterError(processingAllowed.whenOff)
-      val command = numberedCommand.value
-      lazy val commandString = numberedCommand.copy(value = command.toShortString).toString
-      logger.traceIO("postQueuedCommand", commandString):
+    val command = numberedCommand.value
+    lazy val commandString = numberedCommand.copy(value = command.toShortString).toString
+    logger.traceIO("postQueuedCommand", commandString):
+      Delayer.start[IO](DelayConf.default).flatMap: delayer =>
+        //val heartbeatTimeoutElapsed = scheduler.now + SubagentEventListener.heartbeatTiming.longHeartbeatTimeout
+        val retryAfterError = new RetryAfterError(processingAllowed.whenOff, delayer)
+
+        // For a StartOrderProcess command: the Deferred awaiting the OrderProcessed event
+        val startOrderDeferred = command match
+          case command: StartOrderProcess => orderToDeferred.get(command.orderId)
+          case _ => None
+        var isRetry = false
+
+        // When a failed StartOrderProcess command has reached the Subagent despite the error,
+        // the OrderProcessed event may arrive before the command is repeated.
+        // Then the Subagent would no longer detect the duplicate and would start the process again.
+        def isObsoleteRetry = isRetry && locally:
+          command match
+            case command: StartOrderProcess =>
+              orderToDeferred.get(command.orderId) != startOrderDeferred
+            case _ => false
+
         ().tailRecM: _ =>
           // TODO Use processingAllowed when Order is being canceled
           currentSubagentItemState
@@ -458,21 +474,35 @@ extends SubagentDriver, Service.TrivialReleasable, SubagentEventListener:
                 if isStopped || !subagentItemState.subagentRunId.contains(subagentRunId) then
                   logger.debug(s"postQueuedCommand($commandString) stopped")
                   IO.right(())
+                else if isObsoleteRetry then
+                  logger.debug:
+                    s"postQueuedCommand($commandString) is not repeated because the Order has been processed"
+                  IO.right(())
                 else
                   dependentSignedItems(command).flatMapT: signedItems =>
                     postQueuedCommand2(numberedCommand, signedItems)
+            .attempt
             .flatMap:
-              case checked @ Left(problem) =>
+              case Left(throwable) =>
+                // An exception means, it is unclear whether the Subagent has executed the command,
+                // for example after a TCP "Connection reset" (JS-2291).
+                // The Subagent executes a repeated command idempotently, so we repeat it.
+                // A missing item is a Problem, not an exception, and is not repeated.
+                isRetry = true
+                retryAfterError(Problem.reverseThrowable(throwable))
+
+              case Right(checked @ Left(problem)) =>
                 if HttpClient.isTemporaryUnreachableStatus(problem.httpStatusCode) then
                   // We don't check the error type,
                   // because it seems impossible to properly detect recoverable errors.
                   // Instead, we repeat the command until we are being stopped due
                   // to heartbeat timeout detection or other reason.
+                  isRetry = true
                   retryAfterError(problem)
                 else
                   IO.right(checked)
 
-              case checked @ Right(_) =>
+              case Right(checked @ Right(_)) =>
                 IO.right(checked)
         .flatMap:
           case Left(SubagentNotDedicatedProblem) =>
@@ -512,7 +542,7 @@ extends SubagentDriver, Service.TrivialReleasable, SubagentEventListener:
           case Right(()) => IO.right(())
   end postQueuedCommand
 
-  private final class RetryAfterError(whenStopped: IO[Unit]):
+  private final class RetryAfterError(whenStopped: IO[Unit], delayer: Delayer[IO]):
     private val startedAt = now
     private var lastWarning: Option[String] = None
     private var warningCount = 0
@@ -535,7 +565,7 @@ extends SubagentDriver, Service.TrivialReleasable, SubagentEventListener:
         else
           lastWarning = Some(warning)
           logger.warn(s"Retry warning #$warningCount: $warning")
-        IO.sleep(tryPostErrorDelay) // Retry
+        delayer.sleep // Retry
           .as(Left(()))
 
   private def postQueuedCommand2(
@@ -581,7 +611,6 @@ extends SubagentDriver, Service.TrivialReleasable, SubagentEventListener:
 
 object RemoteSubagentDriver:
   private val reconnectErrorDelay = 5.s/*TODO*/
-  private val tryPostErrorDelay = 5.s/*TODO*/
   private val MinimumSubagentVersion = Version.mayThrow("2.8.1")
 
   private[director] def service[S <: SubagentDirectorState[S]](
