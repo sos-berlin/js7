@@ -56,7 +56,8 @@ final class TestController(allocated: Allocated[IO, RunningController], admissio
 
   private val apiLazy = Lazy(new ControllerApi(
     admissionsToApiResource(Nel.one(admission))(using actorSystem),
-    failWhenUnreachable = true))
+    failWhenUnreachable = true,
+    dontLogoutAtStop = true/*Pekko may block when server has just been shut down*/))
 
   implicit lazy val api: ControllerApi =
     apiLazy.value
@@ -68,8 +69,7 @@ final class TestController(allocated: Allocated[IO, RunningController], admissio
 
   private def stopControllerApi: IO[Unit] =
     IO.defer(apiLazy.toOption.fold(IO.unit): controllerApi =>
-      controllerApi
-        .stop(dontLogout = true/*Pekko may block when server has just been shut down*/)
+      controllerApi.stop
         .logWhenMethodTakesLonger)
 
   def config: Config =

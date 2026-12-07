@@ -50,9 +50,9 @@ trait SessionApi:
     logger.traceIO(s"$toString: tryLogout"):
       tryLogoutLock.lock:
         logout()
-          .timeout(tryLogoutTimeout)
+          .timeoutAndForget(tryLogoutTimeout)
           .handleError: t =>
-            logger.debug(s"$toString: logout failed: ${t.toStringWithCauses}")
+            logger.debug(s"$toString: ⚠️  logout failed: ${t.toStringWithCauses}")
             clearSession()
             Completed
 

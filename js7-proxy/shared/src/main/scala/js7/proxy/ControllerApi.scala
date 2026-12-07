@@ -55,7 +55,8 @@ final class ControllerApi(
   val apisResource: ResourceIO[Nel[HttpControllerApi]],
   proxyConf: ProxyConf = ProxyConf.default,
   register: Option[ControllerApiRegister] = None,
-  failWhenUnreachable: Boolean = false)
+  failWhenUnreachable: Boolean = false,
+  dontLogoutAtStop: Boolean = false)
 extends ControllerApiWithHttp:
 
   private val primaryControllerApiCache: RefCountedResource[HttpControllerApi] =
@@ -95,19 +96,16 @@ extends ControllerApiWithHttp:
   def stop: IO[Unit] =
     IO.defer:
       stopClusterWatch.guarantee:
-        stop()
-
-  def stop(dontLogout: Boolean = true): IO[Unit] =
-    logger.debugIO:
-      IO.defer:
-        allowEngineMetrics(false)
-        register.foreach(_.remove(this))
-        IO.whenA(dontLogout):
-          activeControllerApiCache.cachedValue
-            .fold(IO.unit): api =>
-              IO(api.clearSession())
-        .productR:
-          activeControllerApiCache.release
+        logger.debugIO:
+          IO.defer:
+            allowEngineMetrics(false)
+            register.foreach(_.remove(this))
+            IO.whenA(dontLogoutAtStop):
+              activeControllerApiCache.cachedValue
+                .fold(IO.unit): api =>
+                  IO(api.clearSession())
+            .productR:
+              activeControllerApiCache.release
 
   /** For testing (it's slow): wait for a condition in the running event stream. **/
   def when(predicate: EventAndState[Event, ControllerState] => Boolean)
@@ -342,10 +340,12 @@ object ControllerApi:
   def resource(
     apisResource: ResourceIO[Nel[HttpControllerApi]],
     register: Option[ControllerApiRegister] = None,
-    proxyConf: ProxyConf = ProxyConf.default)
+    proxyConf: ProxyConf = ProxyConf.default,
+    dontLogoutAtStop: Boolean = false)
   : ResourceIO[ControllerApi] =
     // Don't use any other Resource here, because public ControllerApi#stop is called directly,
     // which can't release outer Resources.
     Resource.make(
-      acquire = IO(ControllerApi(apisResource, proxyConf, register)))(
+      acquire = IO:
+        ControllerApi(apisResource, proxyConf, register, dontLogoutAtStop = dontLogoutAtStop))(
       release = _.stop)

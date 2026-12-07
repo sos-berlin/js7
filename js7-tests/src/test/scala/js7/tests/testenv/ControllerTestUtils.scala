@@ -12,7 +12,8 @@ object ControllerTestUtils:
   def newControllerApi(controller: TestController, userAndPassword: Option[UserAndPassword] = None) =
     new ControllerApi(
       admissionsToApiResource(Nel.one(Admission(controller.localUri, userAndPassword)))(
-        using controller.actorSystem))
+        using controller.actorSystem),
+      dontLogoutAtStop = true)
 
   object syntax:
     @TestOnly
