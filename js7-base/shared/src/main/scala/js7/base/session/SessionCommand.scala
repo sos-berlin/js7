@@ -51,6 +51,7 @@ object SessionCommand:
             version <- cursor.get[Version]("js7Version")
           yield LoggedIn(SessionToken(SecretString(token)), js7Version = version)
 
+
   /** Invalidate the session established by `Login`.
     */
   final case class Logout(sessionToken: SessionToken) extends SessionCommand:

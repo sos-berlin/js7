@@ -38,10 +38,10 @@ trait HttpSessionApi extends SessionApi, HasSessionToken:
   protected def sessionUri: Uri
 
   private val lock = AsyncLock("HttpSessionApi")
-  private val sessionTokenRef = Atomic(none[SessionToken])
+  private val serverInfoRef = Atomic(none[ServerInfo])
 
   protected final def logOpenSession(): Unit =
-    for token <- sessionTokenRef.get() do
+    for token <- sessionToken do
       logger.debug(s"close(), but $token not logged-out: $toString")
 
   final def login_(userAndPassword: Option[UserAndPassword], onlyIfNotLoggedIn: Boolean = false)
@@ -69,25 +69,25 @@ trait HttpSessionApi extends SessionApi, HasSessionToken:
                   logNonMatchingVersion(
                     otherVersion = response.js7Version,
                     otherName = sessionUri.stripPath.toString)
-                  setSessionToken(response.sessionToken)
+                  setServerInfo(ServerInfo(response.sessionToken, response.js7Version))
                   Completed
 
   final def logout(): IO[Completed] =
     IO.defer:
-      if sessionTokenRef.get().isEmpty then
+      if serverInfoRef.get().isEmpty then
         IO.completed // avoid lock logging
       else
         lock.lock:
           IO.defer:
-            sessionTokenRef.get() match
+            serverInfoRef.get() match
               case None => IO.completed
-              case sometoken @ Some(sessionToken) =>
-                val cmd = Logout(sessionToken)
+              case someInfo @ Some(info) =>
+                val cmd = Logout(info.sessionToken)
                 logger.debug(s"$toString: $cmd")
                 executeSessionCommand(cmd, suppressSessionToken = true)
                   .guarantee(IO:
                     // Change nothing in case of a concurrent successful Logout or Login
-                    sessionTokenRef.compareAndSet(sometoken, None))
+                    serverInfoRef.compareAndSet(someInfo, None))
                   .map((_: SessionCommand.Response.Accepted) => Completed)
                   .logWhenItTakesLonger(s"logout $httpClient")
 
@@ -100,13 +100,20 @@ trait HttpSessionApi extends SessionApi, HasSessionToken:
       .map(_.asInstanceOf[command.Response])
 
   final def clearSession(): Unit =
-    sessionTokenRef := None
+    serverInfoRef := None
 
+  final def setServerInfo(info: ServerInfo): Unit =
+    serverInfoRef := Some(info)
+
+  // Assumes that the server runs the same Js7Version as this client
   final def setSessionToken(sessionToken: SessionToken): Unit =
-    sessionTokenRef := Some(sessionToken)
+    setServerInfo(ServerInfo(sessionToken, Js7Version))
+
+  final def serverVersion: Option[Version] =
+    serverInfoRef.get().map(_.js7Version)
 
   final def sessionToken: Option[SessionToken] =
-    sessionTokenRef.get()
+    serverInfoRef.get().map(_.sessionToken)
 
   protected final def snapshotAs[S <: SnapshotableState[S]](uri: Uri)
     (using S: SnapshotableState.Companion[S])
