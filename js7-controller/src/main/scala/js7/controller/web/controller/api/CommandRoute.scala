@@ -9,8 +9,7 @@ import js7.common.pekkohttp.CirceJsonSupport.{jsonMarshaller, jsonUnmarshaller}
 import js7.common.pekkohttp.PekkoHttpServerUtils.completeIO
 import js7.common.pekkohttp.StandardMarshallers.*
 import js7.controller.web.common.ControllerRouteProvider
-import js7.core.command.CommandMeta
-import js7.core.command.CommandMeta.pekkoDirectives.commandMeta
+import js7.core.command.{CommandMeta, CommandMetaRouteProvider}
 import js7.data.controller.ControllerCommand
 import org.apache.pekko.http.scaladsl.server.Directives.*
 import org.apache.pekko.http.scaladsl.server.Route
@@ -18,7 +17,7 @@ import org.apache.pekko.http.scaladsl.server.Route
 /**
   * @author Joacim Zschimmer
   */
-trait CommandRoute extends ControllerRouteProvider:
+trait CommandRoute extends ControllerRouteProvider, CommandMetaRouteProvider:
 
   protected def config: Config
 
@@ -31,9 +30,8 @@ trait CommandRoute extends ControllerRouteProvider:
 
   final lazy val commandRoute: Route =
     (pathEnd & post & withSizeLimit(entitySizeLimit)):
-      authorizedUser(ValidUserPermission): user =>
+      commandMeta(Set(ValidUserPermission)): meta =>
         entity(as[ControllerCommand]): command =>
-          commandMeta(user): meta =>
-            completeIO:
-              executeCommand(command, meta)
-                .map(_.map(o => o: ControllerCommand.Response))
+          completeIO:
+            executeCommand(command, meta)
+              .map(_.map(o => o: ControllerCommand.Response))

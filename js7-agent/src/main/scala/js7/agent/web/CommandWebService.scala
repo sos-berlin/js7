@@ -9,8 +9,7 @@ import js7.base.problem.Checked
 import js7.common.pekkohttp.CirceJsonSupport.{jsonMarshaller, jsonUnmarshaller}
 import js7.common.pekkohttp.PekkoHttpServerUtils.completeIO
 import js7.common.pekkohttp.StandardMarshallers.*
-import js7.core.command.CommandMeta
-import js7.core.command.CommandMeta.pekkoDirectives.commandMeta
+import js7.core.command.{CommandMeta, CommandMetaRouteProvider}
 import js7.core.web.EntitySizeLimitProvider
 import org.apache.pekko.http.scaladsl.server.Directives.*
 import org.apache.pekko.http.scaladsl.server.Route
@@ -19,7 +18,7 @@ import org.apache.pekko.http.scaladsl.server.Route
  * @author Joacim Zschimmer
  */
 trait CommandWebService
-extends AgentRouteProvider, EntitySizeLimitProvider:
+extends AgentRouteProvider, CommandMetaRouteProvider, EntitySizeLimitProvider:
 
   protected val executeCommand: (AgentCommand, CommandMeta) => IO[Checked[AgentCommand.Response]]
 
@@ -27,8 +26,7 @@ extends AgentRouteProvider, EntitySizeLimitProvider:
 
   final lazy val commandRoute: Route =
     (post & pathEnd & withSizeLimit(entitySizeLimit)):
-      authorizedUser(ValidUserPermission): user =>
+      commandMeta(Set(ValidUserPermission)): meta =>
         entity(as[AgentCommand]): command =>
-          commandMeta(user): meta =>
-            completeIO:
-              executeCommand(command, meta)
+          completeIO:
+            executeCommand(command, meta)

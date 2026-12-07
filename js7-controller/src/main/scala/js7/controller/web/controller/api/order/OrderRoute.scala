@@ -22,8 +22,7 @@ import js7.common.pekkohttp.StandardMarshallers.*
 import js7.common.pekkoutils.ByteStrings.syntax.*
 import js7.controller.web.common.ControllerRouteProvider
 import js7.controller.web.controller.api.order.OrderRoute.*
-import js7.core.command.CommandMeta
-import js7.core.command.CommandMeta.pekkoDirectives.commandMeta
+import js7.core.command.{CommandMeta, CommandMetaRouteProvider}
 import js7.core.web.EntitySizeLimitProvider
 import js7.data.controller.ControllerCommand
 import js7.data.controller.ControllerCommand.{AddOrder, AddOrders, DeleteOrdersWhenTerminated}
@@ -40,7 +39,8 @@ import scala.concurrent.duration.Deadline.now
 /**
   * @author Joacim Zschimmer
   */
-trait OrderRoute extends ControllerRouteProvider, EntitySizeLimitProvider:
+trait OrderRoute
+extends ControllerRouteProvider, CommandMetaRouteProvider, EntitySizeLimitProvider:
 
   protected def executeCommand(command: ControllerCommand, meta: CommandMeta)
   : IO[Checked[command.Response]]
@@ -51,26 +51,25 @@ trait OrderRoute extends ControllerRouteProvider, EntitySizeLimitProvider:
   private given ActorSystem = actorSystem
 
   final lazy val orderRoute: Route =
-    authorizedUser(ValidUserPermission): user =>
-      commandMeta(user): meta =>
-        post:
-          pathEnd:
-            withSizeLimit(entitySizeLimit):
-              entity(as[HttpEntity]): httpEntity =>
-                if httpEntity.contentType == `application/x-ndjson`.toContentType then
-                  addOrdersNdjson(httpEntity, meta)
-                else
-                  entity(as[Json]): json =>
-                    if json.isArray then
-                      addOrdersJsonArray(json, meta)
-                    else
-                      json.as[FreshOrder] match
-                        case Left(failure) => complete(failure.toProblem)
-                        case Right(order) => addSingleOrder(order, meta)
-          ~
-            pathPrefix("DeleteOrdersWhenTerminated"):
-              pathEnd:
-                deleteOrdersWhenTerminated(meta)
+    post:
+      commandMeta(Set(ValidUserPermission)): meta =>
+        pathEnd:
+          withSizeLimit(entitySizeLimit):
+            entity(as[HttpEntity]): httpEntity =>
+              if httpEntity.contentType == `application/x-ndjson`.toContentType then
+                addOrdersNdjson(httpEntity, meta)
+              else
+                entity(as[Json]): json =>
+                  if json.isArray then
+                    addOrdersJsonArray(json, meta)
+                  else
+                    json.as[FreshOrder] match
+                      case Left(failure) => complete(failure.toProblem)
+                      case Right(order) => addSingleOrder(order, meta)
+        ~
+          pathPrefix("DeleteOrdersWhenTerminated"):
+            pathEnd:
+              deleteOrdersWhenTerminated(meta)
 
   private def addOrdersNdjson(httpEntity: HttpEntity, meta: CommandMeta) =
     completeIO:
