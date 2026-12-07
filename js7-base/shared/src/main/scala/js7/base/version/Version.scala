@@ -34,6 +34,21 @@ extends GenericString, Ordered[Version]:
   def isMajorMinorEqual(other: Version): Boolean =
     major == other.major && minor == other.minor
 
+  /** Compares only the numbers (major, minor, patch and the optional patch2),
+    * ignoring the pre-release and build parts of both versions.
+    *
+    * Unlike the `>=` operator, a pre-release counts as its release, so a pre-release is
+    * assumed to have the features of its release:
+    * {{{
+    * Version("2.9.2-SNAPSHOT") >= Version("2.9.2")  // false, because a pre-release is lower
+    * Version("2.9.2-SNAPSHOT").isAtLeast("2.9.2")   // true
+    * }}}
+    * @param version A version string like "2.9.2". Throws if not a valid version.
+    */
+  def isAtLeast(version: String): Boolean =
+    val v = Version(version)
+    (major, minor, patch, patch2) >= (v.major, v.minor, v.patch, v.patch2)
+
   override def toString = string
 
 

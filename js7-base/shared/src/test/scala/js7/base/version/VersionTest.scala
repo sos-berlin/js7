@@ -68,6 +68,34 @@ final class VersionTest extends OurTestSuite:
     assert(Version("1.2.3") > Version("1.2.3-alpha"))
     assert(Version("1.2.3-BETA") < Version("1.2.3-alpha"))
 
+  "isAtLeast" in:
+    assert(Version("2.9.2").isAtLeast("2.9.2"))
+    assert(Version("2.9.3").isAtLeast("2.9.2"))
+    assert(Version("2.10.0").isAtLeast("2.9.2"))
+    assert(Version("3.0.0").isAtLeast("2.9.2"))
+    assert(Version("2.9.2.1").isAtLeast("2.9.2"))
+    assert(!Version("2.9.1").isAtLeast("2.9.2"))
+    assert(!Version("2.9.1.1").isAtLeast("2.9.2"))
+    assert(!Version("2.8.99").isAtLeast("2.9.2"))
+    assert(!Version("1.99.99").isAtLeast("2.9.2"))
+
+    // patch2
+    assert(Version("2.9.1.2").isAtLeast("2.9.1.2"))
+    assert(Version("2.9.2").isAtLeast("2.9.1.2"))
+    assert(!Version("2.9.1").isAtLeast("2.9.1.2"))
+    assert(!Version("2.9.1.1").isAtLeast("2.9.1.2"))
+
+    // Pre-release and build parts are ignored, unlike with the >= operator
+    assert(!(Version("2.9.2-SNAPSHOT") >= Version("2.9.2")))
+    assert(Version("2.9.2-SNAPSHOT").isAtLeast("2.9.2"))
+    assert(Version("2.9.2-alpha.1").isAtLeast("2.9.2"))
+    assert(Version("2.9.2+1abc").isAtLeast("2.9.2"))
+    assert(Version("2.9.2").isAtLeast("2.9.2-SNAPSHOT"))
+    assert(!Version("2.9.1-SNAPSHOT").isAtLeast("2.9.2"))
+
+    intercept[RuntimeException]:
+      Version("2.9.2").isAtLeast("2.9")
+
   "isMajorMinorEqual" in:
     assert(!Version("1.0.0").isMajorMinorEqual(Version("0.1.0")))
     assert(!Version("1.0.0").isMajorMinorEqual(Version("0.1.1")))
