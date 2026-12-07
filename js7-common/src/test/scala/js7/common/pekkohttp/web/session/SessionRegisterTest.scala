@@ -92,7 +92,8 @@ final class SessionRegisterTest extends OurAsyncTestSuite:
               sessionToken,
               loginUser = SimpleUser.TestAnonymous,
               "SessionRegisterTest",
-              timestamp)))
+              timestamp,
+              clientVersion = Some(Js7Version))))
         assert(mySessionRegister.session(sessionToken, Right(Anonymous)).await(99.s)
           .toOption.get.currentUser == AUser/*changed*/)
 
@@ -102,7 +103,8 @@ final class SessionRegisterTest extends OurAsyncTestSuite:
               sessionToken,
               loginUser = SimpleUser.TestAnonymous,
               "SessionRegisterTest",
-              timestamp)))
+              timestamp,
+              clientVersion = Some(Js7Version))))
         assert(mySessionRegister.session(sessionToken, Right(BUser)).await(99.s) == Left(InvalidSessionTokenProblem))
         assert(mySessionRegister.session(sessionToken, Right(Anonymous)).await(99.s).toOption.get.currentUser == AUser)
 

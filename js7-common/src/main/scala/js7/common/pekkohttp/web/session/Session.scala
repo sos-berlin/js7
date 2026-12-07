@@ -4,6 +4,7 @@ import js7.base.auth.{SessionToken, SimpleUser}
 import js7.base.time.Timestamp
 import js7.base.utils.Atomic
 import js7.base.utils.Atomic.extensions.:=
+import js7.base.version.Version
 import Session.*
 
 /**
@@ -26,6 +27,10 @@ trait Session:
 
   final def sessionToken: SessionToken =
     sessionInit.sessionToken
+
+  /** The client's version, as told by the Login command. */
+  final def clientVersion: Option[Version] =
+    sessionInit.clientVersion
 
   private lazy val _user = Atomic[SimpleUser](sessionInit.loginUser)
 

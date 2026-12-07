@@ -115,7 +115,8 @@ extends Service.TrivialReleasable:
               !state.tokenToSession.contains(token), "Duplicate generated SessionToken")
             val session = newSession:
               SessionInit(token, user, source, now,
-                until = !isEternalSession ? (Deadline.now + sessionLifetime))
+                until = !isEternalSession ? (Deadline.now + sessionLifetime),
+                clientVersion = clientVersion)
             session.lastUsed = Session.LastUsed("login", now)
             val entry = Entry(session)
 
