@@ -21,10 +21,9 @@ object AdmissionTimeSchemeForJavaTime:
         .view
         .flatMap: restrictedScheme =>
           restrictedScheme.periods.map(restrictedScheme.restriction -> _)
-        .map: (restriction, period) =>
-          AdmissionPeriodCalculator(period, dateOffset)
-        .exists:
-          _.hasAdmissionPeriodStartForDay(localDate)
+        .exists: (restriction, period) =>
+          AdmissionPeriodCalculator(period, restriction, dateOffset)
+            .hasAdmissionPeriodStartForDay(localDate)
 
     def isPermitted(timestamp: Timestamp, dateOffset: FiniteDuration)(using ZoneId): Boolean =
       findTimeInterval(timestamp, limit = FiniteDuration.Epsilon, dateOffset = dateOffset)
@@ -84,6 +83,6 @@ object AdmissionTimeSchemeForJavaTime:
           .zipWithIndex
           .map:
             case ((restriction, period), i) =>
-              AdmissionPeriodCalculator(period, dateOffset)
-                .findLocalIntervals(from, until, restriction).map(i -> _)
+              AdmissionPeriodCalculator(period, restriction, dateOffset)
+                .findLocalIntervals(from, until).map(i -> _)
           .mergeOrderedBy(_._2)

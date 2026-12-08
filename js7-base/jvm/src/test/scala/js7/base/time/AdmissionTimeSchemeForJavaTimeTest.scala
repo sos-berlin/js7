@@ -29,7 +29,7 @@ final class AdmissionTimeSchemeForJavaTimeTest extends OurTestSuite:
       Seq(
         /*7*/MonthlyDatePeriod(1, LocalTime.of(1, 0), 22.h),
         /*8*/MonthlyDatePeriod(1, LocalTime.of(21, 0), 3.h)),
-      SchemeRestriction.months(Set(2)).orThrow/*February*/)))
+      SchemeRestriction.months(Set(2/*February*/)).orThrow)))
 
   "hasAdmissionPeriodStartForDay" in:
     val scheme = AdmissionTimeScheme(Seq(
@@ -37,6 +37,15 @@ final class AdmissionTimeSchemeForJavaTimeTest extends OurTestSuite:
     assert(!scheme.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-07-03"), dateOffset))
     assert(scheme.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-07-04"), dateOffset))
     assert(!scheme.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-07-06"), dateOffset))
+
+  "hasAdmissionPeriodStartForDay with months restriction" in:
+    val scheme = AdmissionTimeScheme(Seq(
+      RestrictedScheme(
+        Seq(WeekdayPeriod(TUESDAY, LocalTime.of(18, 0), 2.h)),
+        SchemeRestriction.months(Set(2/*February*/)).orThrow)))
+    assert(scheme.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-02-07"), dateOffset))
+    assert(!scheme.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-07-04"), dateOffset))
+    assert(!scheme.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-07-11"), dateOffset))
 
   "isPermitted" in:
     assert(!scheme.isPermitted(ts"2023-07-03T22:59:59Z", dateOffset))

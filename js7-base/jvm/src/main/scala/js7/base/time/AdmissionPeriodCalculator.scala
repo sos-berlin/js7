@@ -7,9 +7,7 @@ import js7.base.time.AdmissionPeriod.{DaySeconds, WeekSeconds}
 import js7.base.time.AdmissionPeriodCalculator.*
 import js7.base.time.JavaTime.extensions.*
 import js7.base.time.ScalaTime.*
-import js7.base.time.SchemeRestriction.Unrestricted
 import js7.base.utils.ScalaUtils.syntax.*
-import org.jetbrains.annotations.TestOnly
 import scala.collection.View
 import scala.concurrent.duration.*
 import scala.jdk.DurationConverters.ScalaDurationOps
@@ -20,29 +18,21 @@ sealed trait AdmissionPeriodCalculator:
 
   def dateOffset: JDuration
 
+  def restriction: SchemeRestriction
+
   def hasAdmissionPeriodStartForDay(localDate: LocalDate)(using ZoneId): Boolean
 
   def toLocalInterval(local: LocalDateTime)(using ZoneId): Option[LocalInterval]
 
   def nextCalendarPeriodStart(local: LocalDateTime): Option[LocalDateTime]
 
-  @TestOnly
   final def findLocalIntervals(from: LocalDateTime, until: LocalDateTime)(using ZoneId)
-  : View[LocalInterval] =
-    findLocalIntervals(from, until, Unrestricted)
-
-  final def findLocalIntervals(
-    from: LocalDateTime, until: LocalDateTime, restriction: SchemeRestriction)
-    (using ZoneId)
   : View[LocalInterval] =
     findLocalIntervals2(
       from = restriction.skipRestriction(from, dateOffset = dateOffset),
-      until,
-      restriction)
+      until)
 
-  private def findLocalIntervals2(
-    from: LocalDateTime, until: LocalDateTime, restriction: SchemeRestriction)
-    (using ZoneId)
+  private def findLocalIntervals2(from: LocalDateTime, until: LocalDateTime)(using ZoneId)
   : View[LocalInterval] =
     val first = toLocalInterval(from)
     View.from(first).concat:
@@ -67,29 +57,32 @@ object AdmissionPeriodCalculator:
   private[time] val NoOffset: ZoneOffset = ZoneOffset.ofTotalSeconds(0)
   private val JEpsilon = FiniteDuration.Epsilon.toJava
 
-  def apply(admissionPeriod: AdmissionPeriod, dateOffset: FiniteDuration)
+  def apply(
+    admissionPeriod: AdmissionPeriod,
+    restriction: SchemeRestriction,
+    dateOffset: FiniteDuration)
   : AdmissionPeriodCalculator =
     admissionPeriod match
       case period: DailyPeriod =>
-        new DailyPeriodCalculator(period, dateOffset.toJava)
+        DailyPeriodCalculator(period, restriction, dateOffset.toJava)
 
       case period: WeekdayPeriod =>
-        new WeekdayPeriodCalculator(period, dateOffset.toJava)
+        WeekdayPeriodCalculator(period, restriction, dateOffset.toJava)
 
       case period: MonthlyDatePeriod =>
-        new MonthlyDatePeriodCalculator(period, dateOffset.toJava)
+        MonthlyDatePeriodCalculator(period, restriction, dateOffset.toJava)
 
       case period: MonthlyLastDatePeriod =>
-        new MonthlyLastDatePeriodCalculator(period, dateOffset.toJava)
+        MonthlyLastDatePeriodCalculator(period, restriction, dateOffset.toJava)
 
       case period: MonthlyWeekdayPeriod =>
-        new MonthlyWeekdayPeriodCalculator(period, dateOffset.toJava)
+        MonthlyWeekdayPeriodCalculator(period, restriction, dateOffset.toJava)
 
       case period: MonthlyLastWeekdayPeriod =>
-        new MonthlyLastWeekdayPeriodCalculator(period, dateOffset.toJava)
+        MonthlyLastWeekdayPeriodCalculator(period, restriction, dateOffset.toJava)
 
       case period: SpecificDatePeriod =>
-        new SpecificDatePeriodCalculator(period, dateOffset.toJava)
+        SpecificDatePeriodCalculator(period, restriction, dateOffset.toJava)
 
 
   private[time] trait DayPeriodCalculator
@@ -100,8 +93,9 @@ object AdmissionPeriodCalculator:
     private[time] final def calendarPeriodStart(local: LocalDateTime): LocalDateTime =
       calendarPeriodStartWithoutDateOffset(local.minus(dateOffset)).plus(dateOffset)
 
-    final def hasAdmissionPeriodStartForDay(localDate: LocalDate)(using ZoneId) =
-      localDate == admissionPeriodStart(LocalDateTime.of(localDate, MIDNIGHT)).toLocalDate
+    final def hasAdmissionPeriodStartForDay(localDate: LocalDate)(using ZoneId): Boolean =
+      val start = admissionPeriodStart(LocalDateTime.of(localDate, MIDNIGHT))
+      localDate == start.toLocalDate && restriction.isUnrestricted(start, dateOffset)
 
     final def toLocalInterval(local: LocalDateTime)(using ZoneId) =
       Some(toLocalInterval0(local))
@@ -128,6 +122,7 @@ object AdmissionPeriodCalculator:
 
   private[time] final class WeekdayPeriodCalculator(
     val admissionPeriod: WeekdayPeriod,
+    val restriction: SchemeRestriction,
     val dateOffset: JDuration)
   extends DayPeriodCalculator:
     protected def duration =
@@ -158,6 +153,7 @@ object AdmissionPeriodCalculator:
 
   private[time] final class DailyPeriodCalculator(
     val admissionPeriod: DailyPeriod,
+    val restriction: SchemeRestriction,
     val dateOffset: JDuration)
   extends DayPeriodCalculator:
     protected def duration = admissionPeriod.duration
@@ -177,6 +173,7 @@ object AdmissionPeriodCalculator:
 
   private[time] final class MonthlyDatePeriodCalculator(
     val admissionPeriod: MonthlyDatePeriod,
+    val restriction: SchemeRestriction,
     val dateOffset: JDuration)
   extends DayPeriodCalculator:
     protected def duration = admissionPeriod.duration
@@ -198,6 +195,7 @@ object AdmissionPeriodCalculator:
 
   private[time] final class MonthlyLastDatePeriodCalculator(
     val admissionPeriod: MonthlyLastDatePeriod,
+    val restriction: SchemeRestriction,
     val dateOffset: JDuration)
   extends DayPeriodCalculator:
     protected def duration = admissionPeriod.duration
@@ -217,6 +215,7 @@ object AdmissionPeriodCalculator:
 
   private[time] final class MonthlyWeekdayPeriodCalculator(
     val admissionPeriod: MonthlyWeekdayPeriod,
+    val restriction: SchemeRestriction,
     val dateOffset: JDuration)
   extends DayPeriodCalculator:
     protected def duration = admissionPeriod.duration
@@ -243,6 +242,7 @@ object AdmissionPeriodCalculator:
 
   private[time] final class MonthlyLastWeekdayPeriodCalculator(
     val admissionPeriod: MonthlyLastWeekdayPeriod,
+    val restriction: SchemeRestriction,
     val dateOffset: JDuration)
   extends DayPeriodCalculator:
     protected def duration = admissionPeriod.duration
@@ -266,6 +266,7 @@ object AdmissionPeriodCalculator:
 
   private[time] final class SpecificDatePeriodCalculator(
     val admissionPeriod: SpecificDatePeriod,
+    val restriction: SchemeRestriction,
     val dateOffset: JDuration)
   extends DayPeriodCalculator:
     private val localDateTime =

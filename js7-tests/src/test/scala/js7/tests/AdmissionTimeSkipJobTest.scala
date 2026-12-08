@@ -8,7 +8,7 @@ import js7.base.thread.CatsBlocking.syntax.*
 import js7.base.time.JavaTimestamp.local
 import js7.base.time.ScalaTime.*
 import js7.base.time.TimestampForTests.ts
-import js7.base.time.{AdmissionTimeScheme, TestAlarmClock, Timezone, WeekdayPeriod}
+import js7.base.time.{AdmissionTimeScheme, RestrictedScheme, SchemeRestriction, TestAlarmClock, Timezone, WeekdayPeriod}
 import js7.base.utils.ScalaUtils.syntax.RichEither
 import js7.controller.RunningController
 import js7.data.agent.AgentPath
@@ -16,7 +16,7 @@ import js7.data.execution.workflow.instructions.ExecuteExecutor.orderIdToDate
 import js7.data.order.Order.Fresh
 import js7.data.order.OrderEvent.{OrderAdded, OrderAttachable, OrderAttached, OrderDetachable, OrderDetached, OrderFinished, OrderMoved, OrderProcessed, OrderProcessingStarted, OrderStarted}
 import js7.data.order.OrderObstacle.WaitingForAdmission
-import js7.data.order.{FreshOrder, Order, OrderId, OrderOutcome}
+import js7.data.order.{FreshOrder, Order, OrderEvent, OrderId, OrderOutcome}
 import js7.data.workflow.instructions.Execute
 import js7.data.workflow.instructions.executable.WorkflowJob
 import js7.data.workflow.position.Position
@@ -39,7 +39,7 @@ final class AdmissionTimeSkipJobTest extends OurTestSuite, ControllerAgentForSca
     js7.job.execution.signed-script-injection-allowed = on"""
 
   protected def agentPaths = Seq(agentPath)
-  protected def items = Seq(singleJobWorkflow, multipleJobsWorkflow)
+  protected def items = Seq(singleJobWorkflow, multipleJobsWorkflow, monthsWorkflow)
 
   private implicit val timeZone: ZoneId = AdmissionTimeSkipJobTest.timeZone
   private given clock: TestAlarmClock = TestAlarmClock(local("2021-09-09T00:00"))
@@ -144,6 +144,49 @@ final class AdmissionTimeSkipJobTest extends OurTestSuite, ControllerAgentForSca
     eventWatch.await[OrderProcessed](_.key == orderId, after = eventId)
     eventWatch.await[OrderFinished](_.key == orderId, after = eventId)
 
+  "Skip job if admission time is restricted to other months than the order date" in:
+    clock.resetTo(local("2021-09-03T00:00")) // Friday
+    val orderId = OrderId("#2021-09-03#months")  // Friday in September
+    assert(orderIdToDate(orderId).map(_.getDayOfWeek) == Some(FRIDAY))
+
+    val events = controller.runOrder(FreshOrder(orderId, monthsWorkflow.path)).map(_.value)
+    assert(events == Seq(
+      OrderAdded(monthsWorkflow.id),
+      OrderMoved(Position(1), Some(OrderMoved.NoAdmissionPeriodStart)),
+      OrderStarted,
+      OrderFinished()))
+
+  "Do not skip if admission time is restricted to the month of the order date" in:
+    clock.resetTo(local("2021-02-05T00:00")) // Friday
+    val eventId = eventWatch.lastAddedEventId
+    val orderId = OrderId("#2021-02-05#months")
+    assert(orderIdToDate(orderId).map(_.getDayOfWeek) == Some(FRIDAY))
+
+    controller.api.addOrder(FreshOrder(orderId, monthsWorkflow.path)).await(99.s).orThrow
+    eventWatch.await[OrderAttached](_.key == orderId, after = eventId)
+    sleep(50.ms)
+    assert(controllerState.idToOrder(orderId).state == Order.Fresh())
+    assert(controllerState.orderToObstacles(orderId) == Right(Set:
+      WaitingForAdmission(ts"2021-02-05T16:00:00Z")))
+
+    clock := local("2021-02-05T18:00")
+    eventWatch.await[OrderProcessed](_.key == orderId, after = eventId)
+    eventWatch.await[OrderFinished](_.key == orderId, after = eventId)
+
+    val events = eventWatch.keyedEvents[OrderEvent](_.key == orderId, after = eventId)
+      .map(_.event)
+    assert(events == Seq(
+      OrderAdded(monthsWorkflow.id),
+      OrderAttachable(agentPath),
+      OrderAttached(agentPath),
+      OrderStarted,
+      OrderProcessingStarted(subagentId),
+      OrderProcessed(OrderOutcome.succeeded),
+      OrderMoved(Position(1)),
+      OrderDetachable,
+      OrderDetached,
+      OrderFinished()))
+
 
 object AdmissionTimeSkipJobTest:
 
@@ -169,4 +212,16 @@ object AdmissionTimeSkipJobTest:
       fridayExecute,
       fridayExecute,
       EmptyJob.execute(agentPath)),
+    timeZone = Timezone(timeZone.getId))
+
+  private val monthsWorkflow = Workflow(WorkflowPath("MONTHS") ~ "INITIAL",
+    Seq(Execute(
+      WorkflowJob(
+        agentPath,
+        EmptyJob.executable(),
+        admissionTimeScheme = Some(AdmissionTimeScheme(Seq(
+          RestrictedScheme(
+            Seq(WeekdayPeriod(FRIDAY, LocalTime.of(18, 0), 1.h)),
+            SchemeRestriction.months(Set(2)).orThrow/*February*/)))),
+        skipIfNoAdmissionStartForOrderDay = true))),
     timeZone = Timezone(timeZone.getId))

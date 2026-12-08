@@ -8,6 +8,7 @@ import js7.base.test.OurTestSuite
 import js7.base.time.AdmissionPeriod.WeekSeconds
 import js7.base.time.AdmissionPeriodCalculator.{DailyPeriodCalculator, MonthlyDatePeriodCalculator, MonthlyLastDatePeriodCalculator, MonthlyLastWeekdayPeriodCalculator, MonthlyWeekdayPeriodCalculator, NoOffset, SpecificDatePeriodCalculator, WeekdayPeriodCalculator, startOfWeek}
 import js7.base.time.ScalaTime.*
+import js7.base.time.SchemeRestriction.Unrestricted
 import scala.jdk.DurationConverters.{JavaDurationOps, ScalaDurationOps}
 
 final class AdmissionPeriodCalculatorTest extends OurTestSuite:
@@ -27,7 +28,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
     // 2021-03-01 is a monday
 
     "No dateOffset" - {
-      val calculator = new WeekdayPeriodCalculator(weekdayPeriod, dateOffset = 0.s.toJava)
+      val calculator = new WeekdayPeriodCalculator(weekdayPeriod, Unrestricted, dateOffset = 0.s.toJava)
 
       "calendarPeriodStart" in:
         import calculator.calendarPeriodStart
@@ -43,7 +44,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
     }
 
     "dateOffset = 6h" - {
-      val calculator = new WeekdayPeriodCalculator(weekdayPeriod, dateOffset = 6.h.toJava)
+      val calculator = new WeekdayPeriodCalculator(weekdayPeriod, Unrestricted, dateOffset = 6.h.toJava)
 
       "calendarPeriodStart" in:
         import calculator.calendarPeriodStart
@@ -108,7 +109,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
         "period starts at midnight" in:
           val weekdayPeriod = AdmissionPeriodCalculator(
             WeekdayPeriod(MONDAY, MIDNIGHT, 1.h),
-            calculator.dateOffset.toScala)
+            Unrestricted, dateOffset = calculator.dateOffset.toScala)
           assert(!weekdayPeriod.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-03-07")))  // Sun
           assert(weekdayPeriod.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-03-08")))   // Mon
           assert(!weekdayPeriod.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-03-09")))  // Tue
@@ -117,7 +118,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
           // Saturday 23:00 until Monday 02:00
           val calc = AdmissionPeriodCalculator(
             WeekdayPeriod(SATURDAY, LocalTime.of(23, 0), (24 + 3).h),
-            calculator.dateOffset.toScala)
+            Unrestricted, dateOffset = calculator.dateOffset.toScala)
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-03-05")))  // Fri
           assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-03-06")))   // Sat
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-03-07")))   // Sun
@@ -127,7 +128,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
   "DailyPeriod" - {
     val dateOffset = 6.h
     val dailyPeriod = DailyPeriod(LocalTime.of(8, 0), 2.h)
-    val calculator = AdmissionPeriodCalculator(dailyPeriod, dateOffset = dateOffset)
+    val calculator = AdmissionPeriodCalculator(dailyPeriod, Unrestricted, dateOffset = dateOffset)
       .asInstanceOf[DailyPeriodCalculator]
 
     "calendarPeriodStart" in:
@@ -145,7 +146,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
       assert(dailyPeriod.secondOfDay == 8*3600)
 
     "admissionPeriodStart" in:
-      val calculator = new DailyPeriodCalculator(dailyPeriod, dateOffset.toJava)
+      val calculator = new DailyPeriodCalculator(dailyPeriod, Unrestricted, dateOffset = dateOffset.toJava)
       import calculator.admissionPeriodStart
       assert(admissionPeriodStart(localDT("2021-10-01T00:00")) == localDT("2021-10-01T08:00"))
       assert(admissionPeriodStart(localDT("2021-10-01T01:00")) == localDT("2021-10-01T08:00"))
@@ -206,19 +207,19 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
         assert(DailyPeriod.checked(LocalTime.parse("12:00"), 24.h).isRight)
 
       "period starts at midnight" in:
-        val dailyPeriod = AdmissionPeriodCalculator(DailyPeriod(MIDNIGHT, 1.h), dateOffset = 0.s)
+        val dailyPeriod = AdmissionPeriodCalculator(DailyPeriod(MIDNIGHT, 1.h), Unrestricted, dateOffset = 0.s)
         assert(dailyPeriod.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-08-30")))
 
       "period ends at midnight" in:
         val dailyPeriod = AdmissionPeriodCalculator(
           DailyPeriod(LocalTime.of(23, 0), 1.h),
-          dateOffset = 0.s)
+          Unrestricted, dateOffset = 0.s)
         assert(dailyPeriod.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-08-30")))   // Mon
 
       "period over midnight" in:
         val dailyPeriod = AdmissionPeriodCalculator(
           DailyPeriod(LocalTime.of(23, 0), 24.h),
-          dateOffset = 0.s)
+          Unrestricted, dateOffset = 0.s)
         assert(dailyPeriod.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-08-28")))   // Sat
     }
   }
@@ -230,7 +231,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
       assert(period.secondOfMonth == 1 * 24*3600 + 3*3600)
 
     "No dateOffset" - {
-      val calculator = new MonthlyDatePeriodCalculator(period, dateOffset = 0.s.toJava)
+      val calculator = new MonthlyDatePeriodCalculator(period, Unrestricted, dateOffset = 0.s.toJava)
       import calculator.{calendarPeriodStart, nextCalendarPeriodStart}
 
       "calendarPeriodStart" in:
@@ -247,7 +248,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
     }
 
     "dateOffset = 6h" - {
-      val calculator = new MonthlyDatePeriodCalculator(period, dateOffset = 6.h.toJava)
+      val calculator = new MonthlyDatePeriodCalculator(period, Unrestricted, dateOffset = 6.h.toJava)
       import calculator.{calendarPeriodStart, nextCalendarPeriodStart}
 
       "calendarStart" in:
@@ -301,7 +302,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
         "period starts at midnight" in:
           val calc = AdmissionPeriodCalculator(
             MonthlyDatePeriod(2, LocalTime.parse("00:00"), 1.h),
-            dateOffset.toScala)
+            Unrestricted, dateOffset = dateOffset.toScala)
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-03-01")))
           assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-03-02")))
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-03-03")))
@@ -310,7 +311,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
           // 3rd of month 23:00 until 5th of month 02:00
           val calc = AdmissionPeriodCalculator(
             MonthlyDatePeriod(3, LocalTime.parse("23:00"), (24 + 3).h),
-            dateOffset.toScala)
+            Unrestricted, dateOffset = dateOffset.toScala)
           assert(calc.admissionPeriod == MonthlyDatePeriod((2*24+23)*3600, 27.h))
 
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-03-02")))
@@ -320,7 +321,8 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
 
     "Use last day of month if month does not have the requested day" in:
       val period = MonthlyDatePeriod(31, LocalTime.parse("03:00"), 1.h)
-      val calc = AdmissionPeriodCalculator(period, 0.h).asInstanceOf[MonthlyDatePeriodCalculator]
+      val calc = AdmissionPeriodCalculator(period, Unrestricted, dateOffset = 0.h)
+        .asInstanceOf[MonthlyDatePeriodCalculator]
       assert(calc.admissionPeriodStart(localDT("2022-02-01T00:00")) == localDT("2022-02-28T03:00"))
       assert(calc.admissionPeriodStart(localDT("2022-03-01T00:00")) == localDT("2022-03-31T03:00"))
       assert(calc.admissionPeriodStart(localDT("2022-04-01T00:00")) == localDT("2022-04-30T03:00"))
@@ -338,7 +340,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
       assert(period.lastSecondOfMonth == -(2*24-3)*3600)
 
     "No dateOffset" - {
-      val calculator = new MonthlyLastDatePeriodCalculator(period, dateOffset = 0.s.toJava)
+      val calculator = new MonthlyLastDatePeriodCalculator(period, Unrestricted, dateOffset = 0.s.toJava)
       import calculator.{calendarPeriodStart, nextCalendarPeriodStart}
 
       "calendarPeriodStart" in:
@@ -353,7 +355,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
     }
 
     "dateOffset = 6h" - {
-      val calculator = new MonthlyLastDatePeriodCalculator(period, dateOffset = 6.h.toJava)
+      val calculator = new MonthlyLastDatePeriodCalculator(period, Unrestricted, dateOffset = 6.h.toJava)
       import calculator.{calendarPeriodStart, nextCalendarPeriodStart}
 
       "calendarStart" in:
@@ -404,7 +406,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
         "period starts at midnight" in:
           val calc = AdmissionPeriodCalculator(
             MonthlyLastDatePeriod(-2, LocalTime.parse("00:00"), 1.h),
-            calculator.dateOffset.toScala)
+            Unrestricted, dateOffset = calculator.dateOffset.toScala)
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-03-29")))
           assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-03-30")))
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-03-31")))
@@ -412,7 +414,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
         "period over two midnights" in:
           val calc = AdmissionPeriodCalculator(
             MonthlyLastDatePeriod(-3, LocalTime.parse("23:00:00"), (24 + 3).h),
-            calculator.dateOffset.toScala)
+            Unrestricted, dateOffset = calculator.dateOffset.toScala)
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-03-28")))
           assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-03-29")))
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-03-30")))
@@ -420,7 +422,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
         "28th day before end of month" in:
           val calc = AdmissionPeriodCalculator(
             MonthlyLastDatePeriod(-28, LocalTime.parse("10:00:00"), 1.h),
-            calculator.dateOffset.toScala)
+            Unrestricted, dateOffset = calculator.dateOffset.toScala)
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-03-03"))) // -29th
           assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-03-04")))  // -28th
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-03-05"))) // -27th
@@ -456,7 +458,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
         assert(period4.shiftWeeks == 3)
 
     "No dateOffset" - {
-      val calculator = new MonthlyWeekdayPeriodCalculator(period, dateOffset = 0.s.toJava)
+      val calculator = new MonthlyWeekdayPeriodCalculator(period, Unrestricted, dateOffset = 0.s.toJava)
       import calculator.{calendarPeriodStart, nextCalendarPeriodStart}
 
       "calendarPeriodStart" in:
@@ -471,7 +473,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
     }
 
     "dateOffset = 6h" - {
-      val calculator = new MonthlyWeekdayPeriodCalculator(period, dateOffset = 6.h.toJava)
+      val calculator = new MonthlyWeekdayPeriodCalculator(period, Unrestricted, dateOffset = 6.h.toJava)
       import calculator.{calendarPeriodStart, nextCalendarPeriodStart}
 
       "calendarStart" in:
@@ -526,7 +528,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
         "period starts at midnight" in:
           val calc = AdmissionPeriodCalculator(
             MonthlyWeekdayPeriod(2, FRIDAY, LocalTime.of(0, 0), 1.h),
-            calculator.dateOffset.toScala)
+            Unrestricted, dateOffset = calculator.dateOffset.toScala)
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-06-09")))
           assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-06-10")))
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-06-11")))
@@ -534,7 +536,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
         "period over two midnights" in:
           val calc = AdmissionPeriodCalculator(
             MonthlyWeekdayPeriod(2, FRIDAY, LocalTime.of(23, 0), (24+3).h),
-            calculator.dateOffset.toScala)
+            Unrestricted, dateOffset = calculator.dateOffset.toScala)
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-06-09")))
           assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-06-10")))
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-06-11")))
@@ -583,7 +585,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
 
 
     "No dateOffset" - {
-      val calculator = new MonthlyLastWeekdayPeriodCalculator(period, dateOffset = 0.s.toJava)
+      val calculator = new MonthlyLastWeekdayPeriodCalculator(period, Unrestricted, dateOffset = 0.s.toJava)
       import calculator.{calendarPeriodStart, nextCalendarPeriodStart}
 
       "calendarPeriodStart" in:
@@ -598,7 +600,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
     }
 
     "dateOffset = 6h" - {
-      val calculator = new MonthlyLastWeekdayPeriodCalculator(period, dateOffset = 6.h.toJava)
+      val calculator = new MonthlyLastWeekdayPeriodCalculator(period, Unrestricted, dateOffset = 6.h.toJava)
       import calculator.{calendarPeriodStart, nextCalendarPeriodStart}
 
       "calendarStart" in:
@@ -655,7 +657,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
         "period starts at midnight" in:
           val calc = AdmissionPeriodCalculator(
             MonthlyLastWeekdayPeriod(-2, FRIDAY, LocalTime.of(0, 0), 1.h),
-            calculator.dateOffset.toScala)
+            Unrestricted, dateOffset = calculator.dateOffset.toScala)
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-06-16")))
           assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-06-17")))
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-06-18")))
@@ -663,7 +665,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
         "period over two midnights" in:
           val calc = AdmissionPeriodCalculator(
             MonthlyLastWeekdayPeriod(-2, FRIDAY, LocalTime.of(23, 0), (24+3).h),
-            calculator.dateOffset.toScala)
+            Unrestricted, dateOffset = calculator.dateOffset.toScala)
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-06-16")))
           assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-06-17")))
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-06-18")))
@@ -674,7 +676,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
     val period = SpecificDatePeriod(localDT("2022-09-28T12:00"), 1.h)
 
     "No dateOffset" - {
-      val calculator = new SpecificDatePeriodCalculator(period, dateOffset = 0.s.toJava)
+      val calculator = new SpecificDatePeriodCalculator(period, Unrestricted, dateOffset = 0.s.toJava)
 
       "calendarPeriodStart" in:
         import calculator.calendarPeriodStart
@@ -696,7 +698,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
     }
 
     "dateOffset = 6h" - {
-      val calculator = new SpecificDatePeriodCalculator(period, dateOffset = 6.h.toJava)
+      val calculator = new SpecificDatePeriodCalculator(period, Unrestricted, dateOffset = 6.h.toJava)
 
       "calendarPeriodStart" in:
         import calculator.calendarPeriodStart
@@ -762,7 +764,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
         "period starts at midnight" in:
           val calc = AdmissionPeriodCalculator(
             SpecificDatePeriod(localDT("2022-09-28T00:00"), 1.h),
-            calculator.dateOffset.toScala)
+            Unrestricted, dateOffset = calculator.dateOffset.toScala)
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-09-27")))
           assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-09-28")))
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-09-29")))
@@ -770,7 +772,7 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
         "period over two midnights" in:
           val calc = AdmissionPeriodCalculator(
             SpecificDatePeriod(localDT("2022-09-27T23:00"), 24.h + 2.h),
-            calculator.dateOffset.toScala)
+            Unrestricted, dateOffset = calculator.dateOffset.toScala)
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-09-26")))
           assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-09-27")))
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-09-28")))
