@@ -6,7 +6,7 @@ import js7.base.problem.Checked.*
 import js7.base.test.OurTestSuite
 import js7.base.time.ScalaTime.*
 import js7.base.time.TimestampForTests.ts
-import js7.base.time.{AdmissionTimeScheme, Timestamp, WeekdayPeriod}
+import js7.base.time.{AdmissionTimeScheme, RestrictedScheme, SchemeRestriction, Timestamp, WeekdayPeriod}
 import js7.data.agent.AgentPath
 import js7.data.controller.ControllerState
 import js7.data.execution.workflow.instructions.ExecuteExecutor.orderIdToDate
@@ -28,6 +28,10 @@ final class ExecuteExecutorTest extends OurTestSuite:
   private lazy val engineState = ControllerState.forTest(
     orders = orders,
     workflows = Seq(workflow))
+
+  private lazy val monthsEngineState = ControllerState.forTest(
+    orders = monthsOrders,
+    workflows = Seq(monthsWorkflow))
 
   "orderIdToDate" in:
     assert(orderIdToDate(OrderId("x")) == None)
@@ -82,6 +86,32 @@ final class ExecuteExecutorTest extends OurTestSuite:
           InstructionExecutor.nextMove(myEngineState.idToOrder(orderId), myEngineState, Timestamp.now) ==
             Right(Some:
               OrderMoved(position.increment, reason = Some(OrderMoved.NoAdmissionPeriodStart)))
+
+    "skipIfNoAdmissionStartForOrderDay with months restriction" - {
+      val position = Position(0)
+
+      "OrderId date has admission start in an allowed month" in:
+        val orderId = OrderId("#2021-02-05#0-Ready")
+        assert:
+          InstructionExecutor.testToEvents(orderId, monthsEngineState) ==
+            Right:
+              (orderId <-: OrderAttachable(agentPath)) :: Nil
+        assert:
+          InstructionExecutor.nextMove(monthsEngineState.idToOrder(orderId), monthsEngineState, Timestamp.now) ==
+            Right(None)
+
+      "OrderId date has no admission start in a disallowed month or weekday" in:
+        for orderId <- View(OrderId("#2021-09-03#0-Ready"), OrderId("#2021-02-04#0-Ready")) do
+          assert:
+            InstructionExecutor.testToEvents(orderId, monthsEngineState) ==
+              Right:
+                (orderId <-: OrderMoved(position.increment, Some(OrderMoved.NoAdmissionPeriodStart)))
+                  :: Nil
+          assert:
+            InstructionExecutor.nextMove(monthsEngineState.idToOrder(orderId), monthsEngineState, Timestamp.now) ==
+              Right(Some:
+                OrderMoved(position.increment, reason = Some(OrderMoved.NoAdmissionPeriodStart)))
+    }
   }
 
 
@@ -105,6 +135,21 @@ object ExecuteExecutorTest:
       InternalExecutable("?"),
       admissionTimeScheme = Some(admissionTimeScheme),
       skipIfNoAdmissionStartForOrderDay = true))))
+
+  private val monthsWorkflow = Workflow(WorkflowPath("MONTHS-WORKFLOW") ~ "VERSION", Seq(
+    /*0*/Execute(WorkflowJob(
+      agentPath,
+      InternalExecutable("?"),
+      admissionTimeScheme = Some(AdmissionTimeScheme(Seq(
+        RestrictedScheme(
+          Seq(WeekdayPeriod(FRIDAY, LocalTime.of(8, 0), 25.h)),
+          SchemeRestriction.months(Set(2)).orThrow/*February*/)))),
+      skipIfNoAdmissionStartForOrderDay = true))))
+
+  private val monthsOrders = Seq(
+    Order(OrderId("#2021-09-03#0-Ready"), monthsWorkflow.id /: Position(0), Order.Ready()),
+    Order(OrderId("#2021-02-04#0-Ready"), monthsWorkflow.id /: Position(0), Order.Ready()),
+    Order(OrderId("#2021-02-05#0-Ready"), monthsWorkflow.id /: Position(0), Order.Ready()))
 
   private val orders = Seq(
     Order(OrderId("#2021-09-03#0-Fresh"), workflow.id /: Position(0), Order.Fresh()),
