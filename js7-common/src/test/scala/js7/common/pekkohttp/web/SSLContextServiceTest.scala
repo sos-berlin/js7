@@ -9,7 +9,7 @@ import js7.base.io.file.FileUtils.temporaryDirectoryResource
 import js7.base.io.file.watch.DirectoryWatchSettings
 import js7.base.crypt.x509.X509Cert
 import js7.base.io.https.CertificateRole.{Client, Server, Trusted}
-import js7.base.io.https.{HttpsConfig, KeyStoreRef, CertificateWithRole, SSLContextProvider, TrustStoreRef}
+import js7.base.io.https.{CertificateWithRole, HttpsConfig, KeyStoreRef, SSLContextProvider, TrustStoreRef}
 import js7.base.problem.Checked.Ops
 import js7.base.test.OurAsyncTestSuite
 import js7.base.time.ScalaTime.*
@@ -89,7 +89,7 @@ final class SSLContextServiceTest extends OurAsyncTestSuite:
         case CertificateAdded(role, certificate) => SubagentCertificateAdded(role, certificate)
         case CertificateRemoved(role, fingerprint) => SubagentCertificateRemoved(role, fingerprint)
 
-    /** Runs journalStream in the background, applies its EventCalcs to `state`
+    /** Runs eventCalcStream in the background, applies its EventCalcs to `state`
       * and collects the emitted events. `calls` counts the EventCalcs.
       * Each EventCalc waits for `gate` before it is applied. */
     def journal(
@@ -99,7 +99,7 @@ final class SSLContextServiceTest extends OurAsyncTestSuite:
       calls: Ref[IO, Int],
       gate: IO[Unit] = IO.unit)
     : IO[Unit] =
-      service.journalStream[SubagentState, SubagentEvent](
+      service.eventCalcStream[SubagentState, SubagentEvent](
         storedCertificates = _.certificates,
         toEvents = (_, events) => events.map(event => NoKey <-: toSubagentEvent(event)))
       .evalMap: eventCalc =>
@@ -116,7 +116,7 @@ final class SSLContextServiceTest extends OurAsyncTestSuite:
         yield ()
       .compile.drain
 
-    "journalStream emits the difference to the stored certificates, then the changes" in:
+    "eventCalcStream emits the difference to the stored certificates, then the changes" in:
       withTrustStoreFile: (file, httpsConfig) =>
         for
           state <- Ref[IO].of(SubagentState.empty.copy(certificates = Set(trusted(otherCert))))
@@ -200,10 +200,10 @@ final class SSLContextServiceTest extends OurAsyncTestSuite:
                 assert(finalState.certificates == Set(trusted(otherCert)))
         yield result
 
-    "The journalStream ends when the service stops" in:
+    "The eventCalcStream ends when the service stops" in:
       withTrustStoreFile: (_, httpsConfig) =>
         SSLContextService.service(httpsConfig, settings).allocated.flatMap: (service, release) =>
-          service.journalStream[SubagentState, SubagentEvent](
+          service.eventCalcStream[SubagentState, SubagentEvent](
             storedCertificates = _.certificates,
             toEvents = (_, events) => events.map(event => NoKey <-: toSubagentEvent(event)))
           .compile.count

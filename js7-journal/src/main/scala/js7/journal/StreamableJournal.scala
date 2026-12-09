@@ -4,7 +4,6 @@ import cats.effect.IO
 import js7.base.log.Logger
 import js7.base.problem.Checked
 import js7.base.problem.Checked.Ops
-import js7.base.problem.Checked.RichCheckedF
 import js7.data.event.EventCalc.given
 import js7.data.event.{Event, EventCalc, JournaledState, MaybeTsKeyedEvent, TimeCtx}
 import js7.journal.StreamableJournal.*
@@ -13,27 +12,6 @@ import scala.annotation.targetName
 
 trait StreamableJournal[S <: JournaledState[S]](chunkSize: Int):
   this: Journal[S] =>
-
-  // Not used
-  private def persistStreamAndIgnoreProblems[E <: Event](stream: fs2.Stream[IO, EventCalc[S, E]])
-  : IO[Unit] =
-    stream.through:
-      persistAndIgnoreProblemsSink
-    .compile.drain
-
-  // Not used
-  private def persistAndIgnoreProblemsSink[E <: Event]: fs2.Pipe[IO, EventCalc[S, E], Unit] =
-    stream =>
-      persistPipe(stream).handleProblem: problem =>
-        logger.error(s"Persist failed: $problem")
-      .drain
-
-  // Not used
-  private def persistStream[E <: Event](stream: fs2.Stream[IO, MaybeTsKeyedEvent[E]]): IO[Unit] =
-    stream.through:
-      persistPipe
-    .map(_.orThrow)
-    .compile.drain
 
   /** Throws when an event is inapplicable. */
   final def persistStream[E <: Event](
@@ -46,8 +24,7 @@ trait StreamableJournal[S <: JournaledState[S]](chunkSize: Int):
     .map(_.orThrow)
     .compile.drain
 
-  @targetName("persistPipe_events")
-  private final def persistPipe[E <: Event]
+  private final def persistEventsPipe[E <: Event]
   : fs2.Pipe[IO, MaybeTsKeyedEvent[E], Checked[Persisted[S, E]]] =
     _.chunkLimit(chunkSize).evalMap: chunk =>
       persist(StreamCommitOptions)(chunk.asSeq)

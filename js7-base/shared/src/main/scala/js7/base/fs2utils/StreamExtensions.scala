@@ -94,9 +94,6 @@ object StreamExtensions:
     //inline def |[O2](sink: fs2.Pipe[F, O, O2]): Stream[F, O2] =
     //  stream.through(sink)
 
-    inline def >(sink: Stream[F, O] => F[Unit]): F[Unit] =
-      sink(stream)
-
     /*inline not usable here, in Scala 3.5.2*/
     def :+[O1 >: O](o: => O1): Stream[F, O1] =
       stream.appendOne(o)
@@ -494,6 +491,7 @@ object StreamExtensions:
           endWhenTrue.prefetch.exists(identity).as(end)
         .takeWhile(_ ne end)
         .asInstanceOf[Stream[F, Chunk[O]]]
+
 
   extension [F[_], O](stream: Stream[F, O | Null])
     def collectNonNull: Stream[F, O] =

@@ -18,7 +18,6 @@ import js7.base.config.Js7Conf
 import js7.base.configutils.Configs.RichConfig
 import js7.base.crypt.generic.DirectoryWatchingSignatureVerifier
 import js7.base.eventbus.StandardEventBus
-import js7.base.fs2utils.StreamExtensions.>
 import js7.base.io.file.FileUtils.provideFile
 import js7.base.io.file.FileUtils.syntax.*
 import js7.base.io.process.ProcessSignal
@@ -44,7 +43,7 @@ import js7.common.pekkohttp.web.session.SessionRegister
 import js7.common.pekkoutils.Pekkos
 import js7.common.system.ThreadPools.unlimitedExecutionContextResource
 import js7.core.command.CommandMeta
-import js7.core.journal.Journaling.eventCalcsToJournal
+import js7.core.web.SSLContextServiceJournalExtensions.streamEventsToJournal
 import js7.data.controller.ControllerId
 import js7.data.event.EventId
 import js7.data.event.KeyedEvent.NoKey
@@ -298,8 +297,7 @@ object Subagent:
           waitingFor = "Agent Director taking over events,",
           infoLogEvents = JournalConf.infoLogEvents(config))
         sslContextService <- SSLContextService.service(conf.httpsConfig, conf.config)
-        // Journals the certificates loaded at start (the MemoryJournal is empty),
-        // and later changes
+        // Journals the certificates loaded at start (the MemoryJournal is empty), and later changes
         _ <- journalCertificates(sslContextService, journal).background
         conf <- Resource.pure(conf.copy(
           maybeSSLContextProvider = Some(sslContextService)))
@@ -326,10 +324,10 @@ object Subagent:
     sslContextService: SSLContextService,
     journal: MemoryJournal[SubagentState])
   : IO[Unit] =
-    sslContextService.journalStream[SubagentState, SubagentEvent](
-      storedCertificates = _.certificates,
-      toEvents = (_, events) => events.map(toSubagentEvent).map(NoKey <-: _)
-    ) > eventCalcsToJournal(journal)
+    sslContextService.streamEventsToJournal[SubagentState](
+      _.certificates,
+      journal,
+      (_, events) => events.map(toSubagentEvent).map(NoKey <-: _))
 
   private def toSubagentEvent(event: CertificateEvent): SubagentEvent =
     event match

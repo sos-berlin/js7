@@ -43,9 +43,9 @@ import scala.util.Try
   * together, after each successful reload.
   *
   * The certificates (the public certificates of the key stores and the trust stores, with their
-  * roles) are published after each successful load. `journalStream` turns them into
+  * roles) are published after each successful load. `eventCalcStream` turns them into
   * `EventCalc`s, which journal the changes of the certificates.
-  * Publishing never waits for a consumer of `journalStream`:
+  * Publishing never waits for a consumer of `eventCalcStream`:
   * a slow consumer gets only the latest certificates.
   * The service neither knows who processes the events, nor where they come from.
   */
@@ -201,7 +201,7 @@ extends
     *                           for example with the key of the server.
     *                           It may add events, for example a missing ServerSetting.
     */
-  def journalStream[S <: EventDrivenState_[S, E], E <: Event](
+  def eventCalcStream[S <: EventDrivenState_[S, E], E <: Event](
     storedCertificates: S => Set[CertificateWithRole],
     toEvents: (S, Vector[CertificateEvent]) => IterableOnce[MaybeTsKeyedEvent[E]])
   : fs2.Stream[IO, EventCalc[S, E]] =

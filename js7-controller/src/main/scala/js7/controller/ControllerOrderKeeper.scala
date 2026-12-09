@@ -49,9 +49,9 @@ import js7.controller.command.ControllerCommandToEventCalc
 import js7.controller.configuration.ControllerConfiguration
 import js7.controller.problems.{ControllerIsNotReadyProblem, ControllerIsShuttingDownProblem, ControllerIsSwitchingOverProblem}
 import js7.core.command.CommandMeta
-import js7.core.journal.Journaling.eventCalcsToJournal
 import js7.core.problems.ReverseReleaseEventsProblem
-import js7.data.Problems.{ClusterModuleShuttingDownProblem}
+import js7.core.web.SSLContextServiceJournalExtensions.streamEventsToJournal
+import js7.data.Problems.ClusterModuleShuttingDownProblem
 import js7.data.agent.AgentRefStateEvent.{AgentEventsObserved, AgentMirroredEvent, AgentReady, AgentReset, AgentShutDown, AgentStarted}
 import js7.data.agent.{AgentPath, AgentRef, AgentRefState, AgentRunId}
 import js7.data.board.NoticeEvent.{NoticeDeleted, NoticePosted}
@@ -414,11 +414,10 @@ extends Stash, JournalingActor[ControllerState, Event]:
 
     controllerConfiguration.sslContextProvider.match
       case service: SSLContextService =>
-        service.journalStream[ControllerState, Event](
-          storedCertificates = storedCertificates,
-          toEvents = (state, events) => state.toServerSettingEvents(path, events)
-        ).pipe:
-          eventCalcsToJournal(journal)
+        service.streamEventsToJournal[ControllerState](
+          storedCertificates,
+          journal,
+          (state, events) => state.toServerSettingEvents(path, events))
 
       case provider =>
         // Nothing is watched, the certificates do not change
