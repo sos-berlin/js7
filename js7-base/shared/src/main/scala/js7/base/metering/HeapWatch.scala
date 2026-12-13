@@ -24,9 +24,6 @@ object HeapWatch:
         //val poolName = Try(MemoryNotificationInfo.from(not.getUserData.asInstanceOf))
         //  .toOption.fold("(unknown pool)")(_.getPoolName)
         val usage = memoryBean.getHeapMemoryUsage
-        val used = usage.getUsed
-        val max = usage.getMax
-        val committed = usage.getCommitted
         // Same logging layout as in HeapMXBean
         not.getType match
           case MEMORY_COLLECTION_THRESHOLD_EXCEEDED =>
@@ -47,20 +44,17 @@ object HeapWatch:
                 val max = bean.getUsage.getMax
                 val threshold = (max * MemoryNotificationThreshold).toLong.min(max - MinimumMemory)
                 threshold > 0 thenSome:
-                  val remainder = s"(threshold=${
-                    (threshold * 100).toInt
-                  }%=${
-                    toKiBGiB((MemoryNotificationThreshold * max).toLong)
-                  } KiB) max=${toKiBGiB(max)}"
-
+                  val remainder = s"threshold=${toKiBGiB(threshold)} ${
+                    (max > 0) ?? s"${(threshold.toDouble / max * 100).toInt}% of "
+                  }max=${toKiBGiB(max)}"
                   if bean.isUsageThresholdSupported then
                     logger.debug:
-                      s"MemoryPool(${bean.getName}).setUsageThreshold(threshold=$remainder"
+                      s"MemoryPool(${bean.getName}).setUsageThreshold($remainder)"
                     bean.setUsageThreshold(threshold)
 
                   if bean.isCollectionUsageThresholdSupported then
                     logger.debug:
-                      s"MemoryPool(${bean.getName}).setCollectionUsageThreshold(threshold=$remainder"
+                      s"MemoryPool(${bean.getName}).setCollectionUsageThreshold($remainder)"
                     bean.setCollectionUsageThreshold(threshold)
 
                   bean
@@ -81,23 +75,22 @@ object HeapWatch:
               if bean.isCollectionUsageThresholdSupported then
                 bean.setCollectionUsageThreshold(0)
           catch case NonFatal(t) =>
-            logger.debug(t.toStringWithCauses, t)
+            logger.debug(s"💥 ${t.toStringWithCauses}", t.nullIfNoStackTrace)
     ).void
 
   private[metering] def memoryUsageToString(usage: MemoryUsage): String =
     memoryUsageToString(usage, usage.getUsed)
 
   private[metering] def memoryUsageToString(usage: MemoryUsage, used: Long): String =
-    val usage = memoryBean.getHeapMemoryUsage
     val max = usage.getMax
     val committed = usage.getCommitted
     s"${
       toKiBGiB(used)
     } is used, ${
-      (used.toDouble / committed * 100).toLong
-    }% of ${toKiBGiB(committed)} ${
+      (committed > 0) ?? s"${(used.toDouble / committed * 100).toLong}% of "
+    }${toKiBGiB(committed)} ${
       if committed == max then
-        "commited and maximum"
+        "committed and maximum"
       else
         s"committed, ${
           (used.toDouble / max * 100).toLong

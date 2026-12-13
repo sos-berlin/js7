@@ -5,7 +5,7 @@ import cats.effect.{IO, ResourceIO}
 import cats.syntax.foldable.*
 import com.sun.management.GarbageCollectionNotificationInfo
 import com.sun.management.GarbageCollectionNotificationInfo.GARBAGE_COLLECTION_NOTIFICATION
-import java.lang.management.{ManagementFactory, MemoryType}
+import java.lang.management.ManagementFactory
 import javax.management.openmbean.CompositeData
 import javax.management.{Notification, NotificationEmitter, NotificationListener}
 import js7.base.bean.MBeanUtils
@@ -67,15 +67,16 @@ object HeapMBean:
 
   private def newNotificationListener(onGc: Kind => Unit)
   : NotificationListener =
-    val isHeapPoolName = ManagementFactory.getMemoryPoolMXBeans.asScala
-      .filter(_.getType == MemoryType.HEAP)
-      .map(_.getName)
-      .toSet
+    //val isHeapPoolName = ManagementFactory.getMemoryPoolMXBeans.asScala
+    //  .filter(_.getType == MemoryType.HEAP)
+    //  .map(_.getName)
+    //  .toSet
     (notification: Notification, handback: Any) =>
       meterNotificationListener:
         val gcAction = notification.getUserData match
           case o: GarbageCollectionNotificationInfo => o.getGcAction
           case o: CompositeData => o.get("gcAction").toString
+          case o => ""
         // Expected values for getGcName:
         //   "G1 Old Generation", "G1 Young Generation"
         //   We use G1, or SerialGC when running on a single thread
