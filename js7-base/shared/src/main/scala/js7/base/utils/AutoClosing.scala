@@ -26,6 +26,9 @@ object AutoClosing:
     resource.close()
     result
 
+  /** Closes the resource only after a non-fatal error (RethrowableNonFatal).
+    * After a fatal error (like an OutOfMemoryError or a LinkageError), the resource is
+    * deliberately not closed, because closing it may itself fail or block in a damaged JVM. */
   final def closeOnError[A <: AutoCloseable, B](closeable: A)(body: => B): B =
     requireNonNull(closeable)
     try body

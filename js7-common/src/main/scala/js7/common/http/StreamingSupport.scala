@@ -108,5 +108,8 @@ object StreamingSupport:
             // Happens also (mostly?) on an overloaded (slow) machine or network. Not clear what
             // that means then (maybe stream breaks only due to a stream-cancellation-delay > 100ms?).
             // See also pekko.http.server.stream-cancellation-delay (default 100ms).
+            // TODO Risk: On the server side, this also ends a request body (ndjson upload)
+            //  silently, so a truncated upload may be processed and answered as complete.
+            //  Not problematic yet. Consider failing server-side request bodies here.
             logger.debug(s"Ignore $t")
             Stream.empty

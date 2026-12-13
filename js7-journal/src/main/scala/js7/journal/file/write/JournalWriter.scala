@@ -75,6 +75,7 @@ extends AutoCloseable:
     val ta = transaction && stampedEvents.lengthIs > 1
     writeJsonSerially_(stampedEvents, ta)
 
+  // Unused
   private def countEvents(
     stampedEvents: Seq[Stamped[KeyedEvent[Event]]],
     transaction: Boolean)
@@ -150,8 +151,8 @@ extends AutoCloseable:
     _eventCount
 
 object JournalWriter:
-  private val JsonBatchSize = 256
-  private val JsonParallelizationThreshold = 3 * JsonBatchSize
+  //private val JsonBatchSize = 256
+  //private val JsonParallelizationThreshold = 3 * JsonBatchSize
 
   private[journal] val TransactionByteArray = JournalSeparators.Transaction.asJson.toByteArray
   private[journal] val CommitByteArray = JournalSeparators.Commit.asJson.toByteArray

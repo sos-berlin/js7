@@ -382,7 +382,8 @@ trait PekkoHttpClient extends AutoCloseable, HttpClient, HasIsIgnorableStackTrac
                   if request.method == GET =>
                   // Pekko's connection pool may fail a new request with the cancellation of a
                   // previous response stream (like after Stream#take) to the same host.
-                  // The request has not got a response, and a GET may be repeated.
+                  // This exception is raised while awaiting the response headers, so no response
+                  // has been received. Repeating the idempotent GET once is safe.
                   IO(logger.debug:
                     s"Repeating ${request.method.value} ${request.uri} after NoMoreElementsNeeded")
                   .productR:

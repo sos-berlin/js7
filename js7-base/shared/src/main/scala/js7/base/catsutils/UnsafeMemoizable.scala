@@ -39,7 +39,12 @@ object UnsafeMemoizable:
     * including the first one, can be canceled while waiting, without affecting the evaluation.
     * The evaluation continues, even if all callers have been canceled, and is available
     * for later callers.
-    * (A `body` that never completes leaves its fiber behind, until it is garbage-collected.) */
+    * (A `body` that never completes leaves its fiber behind, until it is garbage-collected.)
+    *
+    * Because `body` runs in its own fiber, changes of `IOLocal`s made by `body`
+    * are not visible to the callers.
+    *
+    * A failure or a self-cancellation of `body` is memoized, too. There is no retry. */
   def memoize[F[_]: Async as F, A](body: F[A]): F[A] =
     val triggered = Atomic(false)
     val result = Atomic(none[Either[Throwable, A]]) // Fast path after evaluation

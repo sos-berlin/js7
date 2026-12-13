@@ -267,6 +267,7 @@ object ScalaUtils:
       def toSimplifiedString: String =
         locally:
           lazy val msg = throwable.getMessage
+          // Compare the exact class, because a subclass's name may be informative
           val cls = throwable.getClass
           if cls == classOf[java.lang.Exception]
             || cls == classOf[java.lang.RuntimeException]

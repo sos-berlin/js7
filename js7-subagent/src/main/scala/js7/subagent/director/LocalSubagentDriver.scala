@@ -95,7 +95,7 @@ extends SubagentDriver, Service.StoppableByRequest:
       subagent.journal.eventWatch
         .stream(EventRequest.singleClass[Event](after = eventId, timeout = None))
         .through:
-          eventHandler.pipe(bufferSize = None)
+          eventHandler.pipe(bufferSize = None/*unlimited for local Subagent*/)
         // TODO? Don't cancel ongoing operations above, which may not be ready for cancellation
         .interruptWhenF(untilServiceStopRequested)
     .compile.drain

@@ -63,7 +63,7 @@ extends AutoCloseable:
     this.releaseOuter = release
     this.releaseIORuntime = releaseIORuntime
 
-  /** Blockingly release this `JProxyContext`.*/
+  /** Blocking release this `JProxyContext`.*/
   def close(): Unit =
     release().get()
 

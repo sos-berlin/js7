@@ -93,6 +93,8 @@ object AdmissionPeriodCalculator:
     private[time] final def calendarPeriodStart(local: LocalDateTime): LocalDateTime =
       calendarPeriodStartWithoutDateOffset(local.minus(dateOffset)).plus(dateOffset)
 
+    // The day is compared without dateOffset, but the restriction (month) uses dateOffset.
+    // This is harmless, because all callers use a dateOffset of 0.
     final def hasAdmissionPeriodStartForDay(localDate: LocalDate)(using ZoneId): Boolean =
       val start = admissionPeriodStart(LocalDateTime.of(localDate, MIDNIGHT))
       localDate == start.toLocalDate && restriction.isUnrestricted(start, dateOffset)
