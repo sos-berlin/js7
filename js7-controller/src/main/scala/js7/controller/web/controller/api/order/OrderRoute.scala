@@ -51,25 +51,26 @@ extends ControllerRouteProvider, CommandMetaRouteProvider, EntitySizeLimitProvid
   private given ActorSystem = actorSystem
 
   final lazy val orderRoute: Route =
-    post:
-      commandMeta(Set(ValidUserPermission)): meta =>
-        pathEnd:
-          withSizeLimit(entitySizeLimit):
-            entity(as[HttpEntity]): httpEntity =>
-              if httpEntity.contentType == `application/x-ndjson`.toContentType then
-                addOrdersNdjson(httpEntity, meta)
-              else
-                entity(as[Json]): json =>
-                  if json.isArray then
-                    addOrdersJsonArray(json, meta)
-                  else
-                    json.as[FreshOrder] match
-                      case Left(failure) => complete(failure.toProblem)
-                      case Right(order) => addSingleOrder(order, meta)
-        ~
-          pathPrefix("DeleteOrdersWhenTerminated"):
-            pathEnd:
-              deleteOrdersWhenTerminated(meta)
+    commandMeta(Set(ValidUserPermission)): meta =>
+      pathEnd {
+        seal:
+          post:
+            withSizeLimit(entitySizeLimit):
+              entity(as[HttpEntity]): httpEntity =>
+                if httpEntity.contentType == `application/x-ndjson`.toContentType then
+                  addOrdersNdjson(httpEntity, meta)
+                else
+                  entity(as[Json]): json =>
+                    if json.isArray then
+                      addOrdersJsonArray(json, meta)
+                    else
+                      json.as[FreshOrder] match
+                        case Left(failure) => complete(failure.toProblem)
+                        case Right(order) => addSingleOrder(order, meta)
+      } ~
+        pathPrefix("DeleteOrdersWhenTerminated"):
+          pathEnd:
+            deleteOrdersWhenTerminated(meta)
 
   private def addOrdersNdjson(httpEntity: HttpEntity, meta: CommandMeta) =
     completeIO:
