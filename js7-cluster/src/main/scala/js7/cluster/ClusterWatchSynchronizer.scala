@@ -38,7 +38,7 @@ private final class ClusterWatchSynchronizer(
   private val suspendNestingLock = AsyncLock()
   private val registerClusterWatchId = SetOnce[RegisterClusterWatchId]
   private val heartbeat = Atomic(none[Heartbeat])
-  private var _isStopping = false
+  @volatile private var _isStopping = false
 
   // The calling ActiveClusterNode is expected to have locked clusterStateLock !!!
   def start(currentClusterState: IO[HasNodes], registerClusterWatchId: RegisterClusterWatchId)

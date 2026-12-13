@@ -22,7 +22,7 @@ private final class TransactionReader(
   private var remainingTransactionPos = -1L
   private var inTransaction = false
   private var committed = false
-  private var lastPositionAndEventId = none[PositionAnd[EventId]]
+  @volatile private var lastPositionAndEventId = none[PositionAnd[EventId]]
 
   def begin(): Unit =
     assertThat(!inTransaction)
