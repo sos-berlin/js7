@@ -126,24 +126,32 @@ extends Service.StoppableByCancel:
           LogFile.read(file).flatMap:
             case Left(problem: IncompleteLogFileProblem) =>
               IO(logger.debug(s"${file.getFileName} is still pending due to: $problem"))
+                .as(None)
 
             case Left(problem) =>
               removePending(file.filename) *>
                 IO(logger.error:
                   s"${file.getFileName} is not readable or not a valid log file: $problem")
+                .as(None)
 
             case Right(logFile) =>
-              // Uncancelable, because removePending changes pendingCount, which makes pollPending's
-              // switchMap cancel us. Then the file would be neither pending nor added.
-              IO.uncancelable: _ =>
-                removePending(file.filename).flatMap: wasPending =>
-                  // Not pending anymore if the file has been deleted in the meantime
-                  IO.whenA(wasPending):
-                    addLogFile(logFile) *>
-                      // The LogFileDeleted event may have been handled between removePending and
-                      // addLogFile, in which case it did not find the file to remove.
-                      removeLogFileIfDeleted(logFile)
-        .compile.drain
+              IO.some(logFile)
+        .compile.toVector
+        .flatMap: logFiles =>
+          // Reading runs in parallel, but the files are added in the order of their time.
+          // A reader following the log uses higherEntry and would skip an older file
+          // that is added after a newer one.
+          logFiles.flatten.sortBy(_.fileEpochNano).traverse_ : logFile =>
+            // Uncancelable, because removePending changes pendingCount, which makes pollPending's
+            // switchMap cancel us. Then the file would be neither pending nor added.
+            IO.uncancelable: _ =>
+              removePending(logFile.filename).flatMap: wasPending =>
+                // Not pending anymore if the file has been deleted in the meantime
+                IO.whenA(wasPending):
+                  addLogFile(logFile) *>
+                    // The LogFileDeleted event may have been handled between removePending and
+                    // addLogFile, in which case it did not find the file to remove.
+                    removeLogFileIfDeleted(logFile)
 
   private def removeLogFileIfDeleted(logFile: LogFile): IO[Unit] =
     IO.blocking(Files.exists(logFile.originalFile)).flatMap: exists =>
@@ -184,7 +192,8 @@ extends Service.StoppableByCancel:
         *> IO.defer:
           fileToInstant.put(logFile.filename, logFile.fileInstant)
           logger.info(logLine)
-          fileAddedSignal.set(logFile.fileEpochNano)
+          fileAddedSignal.update: last =>
+            if logFile.fileEpochNano > last then logFile.fileEpochNano else last
 
   private def release =
     IO.defer:
