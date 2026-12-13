@@ -203,7 +203,7 @@ extends
             queue = q.copy(
               tornEventId = untilEventId,
               events = q.events.drop(n))
-            bean.getEventQueueLength = q.events.length
+            bean.getEventQueueLength = queue.events.length
             bean.getReleaseDuration =
               (currentTimeMillis() - EventId.toEpochMilli(untilEventId)) / 1000.0
             semaphore.releaseN(n)

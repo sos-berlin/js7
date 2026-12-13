@@ -186,7 +186,7 @@ extends
       IO.whenA(requireAck):
         requireClusterAck.getAndSet(false).map: wasAck =>
           if wasAck then
-            logger.debug:
+            logger.info:
               s"Cluster passive node acknowledgements are no longer awaited due to $reason"
 
   protected def persistSingle[E <: Event](persist: Persist[S, E])
