@@ -138,6 +138,7 @@ extends
 
       // TEST ONLY: simulate that Reset does not reach the Agent
       case cmd: Reset if testResetNotReachingAgentKey.exists(sys.props.contains) =>
+        //IO.never  fails with v2.8
         IO.left(Problem.pure(s"TEST: $cmd does not reach the Agent"))
 
       case cmd: Reset =>

@@ -20,6 +20,8 @@ import js7.tests.testenv.ControllerAgentForScalaTest
 
 /** ResetAgent(force) with an Agent that does not execute the Reset command.
   * The ResetAgent command is accepted, but the AgentRef stays in Resetting state (JS-2216).
+  *
+  * 🔶 See [[ResetUnreachableAgentAfterControllerRestartTest]] for a better test.
   */
 final class ResetAgentNotReachingAgentTest extends OurTestSuite, ControllerAgentForScalaTest:
 
@@ -28,6 +30,9 @@ final class ResetAgentNotReachingAgentTest extends OurTestSuite, ControllerAgent
 
   override protected def controllerConfig = config"""
     js7.auth.users.TEST-USER.permissions = [ UpdateItem ]
+    # Shorten the wait for the Agent's missing response to Reset (default is 60s)
+    pekko.http.client.idle-timeout = 3s
+    js7.web.client.keep-alive = 1s # below idle-timeout
     """
 
   override protected def agentConfig = config"""
