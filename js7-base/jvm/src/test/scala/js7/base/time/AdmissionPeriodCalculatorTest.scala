@@ -9,6 +9,7 @@ import js7.base.time.AdmissionPeriod.WeekSeconds
 import js7.base.time.AdmissionPeriodCalculator.{DailyPeriodCalculator, MonthlyDatePeriodCalculator, MonthlyLastDatePeriodCalculator, MonthlyLastWeekdayPeriodCalculator, MonthlyWeekdayPeriodCalculator, NoOffset, SpecificDatePeriodCalculator, WeekdayPeriodCalculator, startOfWeek}
 import js7.base.time.ScalaTime.*
 import js7.base.time.SchemeRestriction.Unrestricted
+import js7.base.utils.ScalaUtils.syntax.RichEither
 import scala.jdk.DurationConverters.{JavaDurationOps, ScalaDurationOps}
 
 final class AdmissionPeriodCalculatorTest extends OurTestSuite:
@@ -777,6 +778,52 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
           assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-09-27")))
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-09-28")))
       }
+  }
+
+  "hasAdmissionPeriodStartForDay with MonthRestriction (JS-2283)" - {
+    val february = SchemeRestriction.months(Set(2)).orThrow
+
+    "DailyPeriod" in:
+      val calc = AdmissionPeriodCalculator(DailyPeriod(LocalTime.of(10, 0), 1.h), february,
+        dateOffset = 0.s)
+      assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-01-31")))
+      assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-02-01")))
+      assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-02-28")))
+      assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-03-01")))
+
+    "DailyPeriod over midnight into the next month" in:
+      // Only the month of the period's start counts
+      val calc = AdmissionPeriodCalculator(DailyPeriod(LocalTime.of(23, 0), 2.h), february,
+        dateOffset = 0.s)
+      assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-01-31")))
+      assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-02-01")))
+      assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-02-28")))
+      assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-03-01")))
+
+    "MonthlyDatePeriod at midnight of the first day" in:
+      val calc = AdmissionPeriodCalculator(MonthlyDatePeriod(1, MIDNIGHT, 1.h), february,
+        dateOffset = 0.s)
+      assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-01-01")))
+      assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-02-01")))
+      assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-02-02")))
+      assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-03-01")))
+
+    "MonthlyLastDatePeriod on the last day" in:
+      val calc = AdmissionPeriodCalculator(MonthlyLastDatePeriod(-1, LocalTime.of(21, 0), 1.h),
+        february, dateOffset = 0.s)
+      assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-01-31")))
+      assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-02-27")))
+      assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-02-28")))
+      assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-03-31")))
+
+    "WeekdayPeriod" in:
+      // 2023-01-31 and 2023-02-28 are tuesdays
+      val calc = AdmissionPeriodCalculator(WeekdayPeriod(TUESDAY, LocalTime.of(18, 0), 2.h),
+        february, dateOffset = 0.s)
+      assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-01-31")))
+      assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-02-07")))
+      assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-02-28")))
+      assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2023-03-07")))
   }
 
   private def localDT(localDateTime: String) =
