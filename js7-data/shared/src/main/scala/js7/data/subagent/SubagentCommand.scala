@@ -172,6 +172,7 @@ object SubagentCommand extends CommonCommand.Companion:
   final case class ShutDown(
     processSignal: Option[ProcessSignal] = None,
     dropEventsAfter: Option[FiniteDuration] = None,
+    dontWaitForDirector: Option[Boolean] = None, // COMPATIBLE with v2.9.0
     restart: Boolean = false)
   extends Queueable:
     type Response = Accepted

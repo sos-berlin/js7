@@ -186,7 +186,8 @@ extends
           SubagentCommand.ShutDown(
             processSignal,
             restart = true,
-            dropEventsAfter = dropEventsAfter)))
+            dropEventsAfter = dropEventsAfter,
+            dontWaitForDirector = dropEventsAfter.isDefined ? true/*COMPATIBLE with v2.9.0*/)))
         .orThrow.void
         .timeoutTo(conf.subagentResetTimeout, IO:
           logger.error:

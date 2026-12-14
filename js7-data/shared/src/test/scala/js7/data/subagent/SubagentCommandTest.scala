@@ -160,11 +160,12 @@ final class SubagentCommandTest extends OurTestSuite:
 
     "ShutDown" in:
       testJson[SubagentCommand](
-        ShutDown(Some(SIGTERM), dropEventsAfter = Some(3.s), restart = true),
+        ShutDown(Some(SIGTERM), dropEventsAfter = Some(3.s), dontWaitForDirector = Some(true), restart = true),
         json"""{
           "TYPE": "ShutDown",
           "processSignal": "SIGTERM",
           "dropEventsAfter": 3,
+          "dontWaitForDirector": true,
           "restart": true
         } """)
 
