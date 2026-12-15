@@ -85,12 +85,16 @@ object JournaledProxy:
                 IO.unlessA(o.stampedEvent.value.event == ProxyStarted):
                   delayer.reset
               .map(Right.apply)
-              .handleErrorWith: t =>
-                if t.getClass.getName == "org.apache.pekko.stream.AbruptTerminationException"
-                  || fromEventId.nonEmpty && isTorn(t)
-                then
+              .handleErrorWith:
+                case e: EventNotApplicableException =>
+                  logger.debug(s"💥 ${e.toStringWithCauses}")
+                  Stream.raiseError(e)
+
+                case t if t.getClass.getName == "org.apache.pekko.stream.AbruptTerminationException"
+                  || fromEventId.nonEmpty && isTorn(t) =>
                   Stream.raiseError(t)
-                else
+
+                case t =>
                   Stream
                     .suspend(Stream.emit(Left:
                       if isTorn(t) then
@@ -122,11 +126,11 @@ object JournaledProxy:
         .onFinalize:
           recouplingStreamReader.decouple.void
         .scan(seed): (s, stampedEvent) =>
-          EventAndState(stampedEvent,
-            s.state,
-            s.state.applyKeyedEvent(stampedEvent.value)
-              .orThrow/*TODO Restart*/
-              .withEventId(stampedEvent.eventId))
+          s.state.applyKeyedEvent(stampedEvent.value) match
+            case Left(problem) =>
+              throw EventNotApplicableException(stampedEvent, problem)
+            case Right(state) =>
+              EventAndState(stampedEvent, s.state, state.withEventId(stampedEvent.eventId))
 
     Stream.eval:
       DelayConf.default.start[IO]
