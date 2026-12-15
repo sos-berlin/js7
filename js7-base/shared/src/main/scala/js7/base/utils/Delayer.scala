@@ -26,9 +26,10 @@ final class Delayer[F[_]] private(using F: Async[F])(val since: CatsDeadline, co
   export sym.{logLevel, symbol, relievedLogLevel, used as escalated}
 
   def reset: F[Unit] =
-    F.delay:
-      _state := State(since, conf.lazyList)
-      sym.clear()
+    F.monotonic.map(CatsDeadline.fromMonotonic).flatMap: now =>
+      F.delay:
+        _state := State(now, conf.lazyList)
+        sym.clear()
 
   def sleep(using sourcecode.Enclosing): F[Unit] =
     sleep_(_ => F.unit)
