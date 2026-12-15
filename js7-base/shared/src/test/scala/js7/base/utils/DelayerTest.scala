@@ -55,6 +55,25 @@ final class DelayerTest extends OurAsyncTestSuite:
         assert(times.map(_.toCoarsest) == mutable.Buffer(
           1.s, 3.s, 6.s, 9.s, 13.s, 16.s, 19.s, 119.s, 120.s, 122.s))
 
+  "reset restarts the delays from the current time" in:
+    TestControl.executeEmbed:
+      val times = mutable.Buffer[FiniteDuration]()
+      for
+        start <- CatsDeadline.now
+        delay <- Delayer.start[IO](conf)
+        _ <- delay.sleep      // +1s
+        _ <- IO.sleep(10.s)   // 11s
+        _ <- delay.reset
+        _ <- IO.sleep(500.ms) // 11.5s
+        _ <- delay.sleep      // +0.5s  first delay minus time since reset
+        t <- start.elapsed    //    = 12s
+        _ <- IO(times += t)
+        _ <- delay.sleep      // +2s
+        t <- start.elapsed    //    = 14s
+        _ <- IO(times += t)
+      yield
+        assert(times.map(_.toCoarsest) == mutable.Buffer(12.s, 14.s))
+
   "stream" in:
     TestControl.executeEmbed:
       CatsDeadline.now.flatMap: start =>

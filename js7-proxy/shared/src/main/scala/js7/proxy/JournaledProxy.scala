@@ -8,8 +8,7 @@ import fs2.Stream
 import izumi.reflect.Tag
 import java.lang.System.currentTimeMillis
 import js7.base.bean.MBeanUtils.registerMBean
-import js7.base.catsutils.CatsEffectExtensions.right
-import js7.base.fs2utils.StreamExtensions.onStart
+import js7.base.catsutils.CatsEffectExtensions.{left, right}
 import js7.base.generic.Completed
 import js7.base.log.Logger
 import js7.base.problem.Checked.*
@@ -98,8 +97,6 @@ object JournaledProxy:
           .flatMap: (stateFetchDuration, state) =>
             var lastState = state
             streamWithState(api, state, stateFetchDuration)
-              .onStart:
-                delayer.reset
               .mapChunks: chunk =>
                 chunk.last.foreach: o =>
                   lastState = o.state
@@ -108,13 +105,20 @@ object JournaledProxy:
                 fromEventId.fold(stream):
                   dropEventsUntilRequestedEventIdAndReinsertProxyStarted(stream, _)
               .chunks // speed-up asynchronous tailRecM loop with chunks
+              .evalTap: chunk =>
+                IO.unlessA(chunk.last.map(_.stampedEvent.value.event).contains(ProxyStarted)):
+                  delayer.reset
               .map(Right.apply)
-              .handleErrorWith: t =>
-                if t.getClass.getName == "org.apache.pekko.stream.AbruptTerminationException"
-                  || fromEventId.nonEmpty && isTorn(t)
-                then
+              .handleErrorWith:
+                case e: EventNotApplicableException =>
+                  logger.debug(s"💥 ${e.toStringWithCauses}")
+                  Stream.raiseError[IO](e)
+
+                case t if t.getClass.getName == "org.apache.pekko.stream.AbruptTerminationException"
+                  || fromEventId.nonEmpty && isTorn(t) =>
                   Stream.raiseError[IO](t)
-                else
+
+                case t =>
                   Stream
                     .suspend(Stream.emit(Left:
                       if isTorn(t) then
@@ -147,17 +151,17 @@ object JournaledProxy:
         .onFinalize:
           recouplingStreamReader.decouple.void
         .scan(seed): (s, stampedEvent) =>
-          bean.eventCount += 1
-          bean.eventDelayMillis = bean.eventDelayMillis max
-            currentTimeMillis() - EventId.toEpochMilli(stampedEvent.eventId)
-          EventAndState(stampedEvent,
-            s.state,
-            s.state.applyKeyedEvent(stampedEvent.value)
-              .orThrow/*TODO Restart*/
-              .withEventId(stampedEvent.eventId))
+          s.state.applyKeyedEvent(stampedEvent.value) match
+            case Left(problem) =>
+              throw EventNotApplicableException(stampedEvent, problem)
+            case Right(state) =>
+              bean.eventCount += 1
+              bean.eventDelayMillis = bean.eventDelayMillis max
+                currentTimeMillis() - EventId.toEpochMilli(stampedEvent.eventId)
+              EventAndState(stampedEvent, s.state, state.withEventId(stampedEvent.eventId))
 
     Stream.eval:
-      DelayConf(1.s, 1.s, 1.s, 1.s, 1.s, 2.s, 3.s, 5.s).start[IO]
+      DelayConf.default.start[IO]
     .flatMap:
       stream2
   end stream2
@@ -237,6 +241,7 @@ object JournaledProxy:
     registerMBean(typ = "JournaledProxy", name = name):
       IO(new Bean)
 
+
   trait JournaledProxyMXBean:
     this: Bean =>
 
@@ -250,6 +255,17 @@ object JournaledProxy:
           eventDelayMillis = Long.MinValue
           o / 1000.0
 
+
   private final class Bean extends JournaledProxyMXBean:
     private[JournaledProxy] var eventDelayMillis: Long = Long.MinValue
     private[JournaledProxy] var eventCount: Long = 0L
+
+
+  final class EventNotApplicableException(
+    val stampedEvent: Stamped[AnyKeyedEvent],
+    val problem: Problem)
+  extends RuntimeException(
+    s"Event ${EventId.toString(stampedEvent.eventId)} <-: ${
+      stampedEvent.value.toShortString
+    } cannot be applied: $problem",
+    problem.throwableOption.orNull)
