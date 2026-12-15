@@ -81,8 +81,10 @@ object JournaledProxy:
               .pipe: obs =>
                 fromEventId.fold(obs):
                   dropEventsUntilRequestedEventIdAndReinsertProxyStarted(obs, _)
+              .evalTap: o =>
+                IO.unlessA(o.stampedEvent.value.event == ProxyStarted):
+                  delayer.reset
               .map(Right.apply)
-              .evalTap(_ => delayer.reset)
               .handleErrorWith: t =>
                 if t.getClass.getName == "org.apache.pekko.stream.AbruptTerminationException"
                   || fromEventId.nonEmpty && isTorn(t)
@@ -127,7 +129,7 @@ object JournaledProxy:
               .withEventId(stampedEvent.eventId))
 
     Stream.eval:
-      DelayConf(1.s, 1.s, 1.s, 1.s, 1.s, 2.s, 3.s, 5.s).start[IO]
+      DelayConf.default.start[IO]
     .flatMap:
       stream2
   end stream
@@ -200,3 +202,12 @@ object JournaledProxy:
 
 
   final class EndOfEventStreamException extends RuntimeException("Event stream terminated unexpectedly")
+
+  final class EventNotApplicableException(
+    val stampedEvent: Stamped[AnyKeyedEvent],
+    val problem: Problem)
+  extends RuntimeException(
+    s"Event ${EventId.toString(stampedEvent.eventId)} <-: ${
+      stampedEvent.value.toShortString
+    } cannot be applied: $problem",
+    problem.throwableOption.orNull)
