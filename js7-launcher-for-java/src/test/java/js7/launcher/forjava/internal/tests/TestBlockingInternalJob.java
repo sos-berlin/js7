@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ForkJoinPool;
 import js7.base.problem.Problem;
 import js7.data.job.JobResourcePath;
 import js7.data.value.NumberValue;
@@ -132,8 +133,20 @@ public final class TestBlockingInternalJob implements BlockingInternalJob
 
     private void doSomethingInParallel() {
         try {
+            String callerThreadName = currentThread().getName();
             CompletableFuture<String> future = CompletableFuture.supplyAsync(() -> currentThread().getName());
-            assert future.get().startsWith("ForkJoinPool.commonPool");
+            // The async thread depends on the ForkJoinPool.commonPool parallelism.
+            // If parallelism is 1, CompletableFuture uses a new thread per task ("Thread-N").
+            // Then we only check that it runs in another thread.
+            String asyncThreadName = future.get();
+            if (ForkJoinPool.getCommonPoolParallelism() > 1) {
+                assert asyncThreadName.startsWith("ForkJoinPool.commonPool");
+            } else {
+                assertThat(
+                    "thread=" + asyncThreadName + " should differ from thread=" + callerThreadName,
+                    asyncThreadName.equals(callerThreadName),
+                    equalTo(false));
+            }
         } catch (Throwable t) {
             throw new RuntimeException(t);
         }
