@@ -233,16 +233,18 @@ final class ScheduleCalculatorTest extends OurTestSuite, ScheduleTester:
     "Winter to summer" in:
       val times = calculator
         .simulate(TimeInterval(local("2021-03-28T02:30"), 24.h))
-        .take(3)
+        .take(4)
         .map(_.next)
         .toSeq
 
       assert(times == Seq(
+        local("2021-03-28T02:30"),
         local("2021-03-28T03:00"),
         local("2021-03-28T03:30"),
         local("2021-03-28T05:00")))  // Local clock has skipped an hour
 
       assert(times == Seq(
+        ts"2021-03-28T00:30:00Z",
         ts"2021-03-28T01:00:00Z",
         ts"2021-03-28T01:30:00Z",
         ts"2021-03-28T02:00:00Z"))
@@ -250,16 +252,18 @@ final class ScheduleCalculatorTest extends OurTestSuite, ScheduleTester:
     "Summer to winter" in:
       val times = calculator
         .simulate(TimeInterval(local("2021-10-31T02:30"), 24.h))
-        .take(3)
+        .take(4)
         .map(_.next)
         .toSeq
 
       assert(times == Seq(
+        local("2021-10-31T02:30"),
         local("2021-10-31T03:00"),
         local("2021-10-31T03:30"),
         local("2021-10-31T04:00")))
 
       assert(times == Seq(
+        ts"2021-10-30T23:30:00Z",
         ts"2021-10-31T00:00:00Z",
         ts"2021-10-31T00:30:00Z",
         ts"2021-10-31T02:00:00Z"))  // An hour is skipped!!!

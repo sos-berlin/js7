@@ -11,7 +11,9 @@ trait ScheduleSimulator:
   this: ScheduleCalculator =>
 
   def simulate(timeInterval: TimeInterval, actionDuration: FiniteDuration = 0.s): View[Scheduled] =
-    simulateWithCycleState(CycleState.initial(timeInterval), timeInterval.start, actionDuration)
+    // Like CycleExecutor: schemeIndex and periodIndex = -1, so the first period is detected as first
+    val initialCycleState = CycleState.initial(timeInterval).copy(schemeIndex = -1, periodIndex = -1)
+    simulateWithCycleState(initialCycleState, timeInterval.start, actionDuration)
 
   def simulateWithCycleState(
     initialCycleState: CycleState,
