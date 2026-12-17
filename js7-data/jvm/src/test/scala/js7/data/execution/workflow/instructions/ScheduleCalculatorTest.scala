@@ -6,11 +6,11 @@ import js7.base.test.OurTestSuite
 import js7.base.time.JavaTimestamp.local
 import js7.base.time.ScalaTime.*
 import js7.base.time.TimestampForTests.ts
-import js7.base.time.{AdmissionTimeScheme, DailyPeriod, TimeInterval, Timestamp}
+import js7.base.time.{AdmissionTimeScheme, DailyPeriod, MonthlyDatePeriod, TimeInterval, Timestamp}
 import js7.data.execution.workflow.instructions.ScheduleCalculator.Do
 import js7.data.order.CycleState
 import js7.data.workflow.instructions.Schedule
-import js7.data.workflow.instructions.Schedule.{Periodic, Scheme, Ticking}
+import js7.data.workflow.instructions.Schedule.{Continuous, Periodic, Scheme, Ticking}
 import scala.concurrent.duration.*
 
 final class ScheduleCalculatorTest extends OurTestSuite, ScheduleTester:
@@ -233,16 +233,18 @@ final class ScheduleCalculatorTest extends OurTestSuite, ScheduleTester:
     "Winter to summer" in:
       val times = calculator
         .simulate(TimeInterval(local("2021-03-28T02:30"), 24.h))
-        .take(3)
+        .take(4)
         .map(_.next)
         .toSeq
 
       assert(times == Seq(
+        local("2021-03-28T02:30"),
         local("2021-03-28T03:00"),
         local("2021-03-28T03:30"),
         local("2021-03-28T05:00")))  // Local clock has skipped an hour
 
       assert(times == Seq(
+        ts"2021-03-28T00:30:00Z",
         ts"2021-03-28T01:00:00Z",
         ts"2021-03-28T01:30:00Z",
         ts"2021-03-28T02:00:00Z"))
@@ -250,19 +252,386 @@ final class ScheduleCalculatorTest extends OurTestSuite, ScheduleTester:
     "Summer to winter" in:
       val times = calculator
         .simulate(TimeInterval(local("2021-10-31T02:30"), 24.h))
-        .take(3)
+        .take(4)
         .map(_.next)
         .toSeq
 
       assert(times == Seq(
+        local("2021-10-31T02:30"),
         local("2021-10-31T03:00"),
         local("2021-10-31T03:30"),
         local("2021-10-31T04:00")))
 
       assert(times == Seq(
+        ts"2021-10-30T23:30:00Z",
         ts"2021-10-31T00:00:00Z",
         ts"2021-10-31T00:30:00Z",
         ts"2021-10-31T02:00:00Z"))  // An hour is skipped!!!
+  }
+
+  "Ticking in overlapping periods" - {
+    "JS-2296: Same ticking period again" in:
+      given zone: ZoneId = ZoneId.of("Europe/Mariehamn")
+
+      val schedule = Schedule(Seq(Scheme(
+        AdmissionTimeScheme(Seq(
+          DailyPeriod(LocalTime.parse("10:00"), 1.h),
+          DailyPeriod(LocalTime.parse("10:00"), 1.h))),
+        Ticking(20.minutes))))
+
+      val times = ScheduleCalculator(schedule, zone, dateOffset = 0.s)
+        .simulate(TimeInterval(ts"2027-04-01T00:00:00Z", 24.h))
+        .take(20).map(_.next).toSeq
+
+      assert(times == Seq(
+        local("2027-04-01T10:00:00"),
+        local("2027-04-01T10:20:00"),
+        local("2027-04-01T10:40:00")))
+
+    "Ticking restarts at the start of a following period" in:
+      given zone: ZoneId = ZoneId.of("Europe/Mariehamn")
+
+      val schedule = Schedule(Seq(Scheme(
+        AdmissionTimeScheme(Seq(
+          DailyPeriod(LocalTime.parse("10:00"), 50.minutes),
+          DailyPeriod(LocalTime.parse("11:05"), 30.minutes),
+          DailyPeriod(LocalTime.parse("11:30"), 30.minutes))),
+        Ticking(20.minutes))))
+
+      val times = ScheduleCalculator(schedule, zone, dateOffset = 0.s)
+        .simulate(
+          TimeInterval(ts"2027-04-01T00:00:00Z", 24.h),
+          actionDuration = 10.minutes)
+        .take(20).map(_.next).toSeq
+
+      assert(times == Seq(
+        local("2027-04-01T10:00:00"),
+        local("2027-04-01T10:20:00"),
+        local("2027-04-01T10:40:00"),
+        local("2027-04-01T11:05:00"),  // New period
+        local("2027-04-01T11:25:00"),
+        local("2027-04-01T11:30:00"),  // New period, late job (until 11:35) starts immediately
+        local("2027-04-01T11:50:00"))) // Ticks 20 minutes after period's begin
+
+    "Periodic with following periods" in:
+      given zone: ZoneId = ZoneId.of("Europe/Mariehamn")
+
+      val schedule = Schedule(Seq(Scheme(
+        AdmissionTimeScheme(Seq(
+          DailyPeriod(LocalTime.parse("10:00"), 1.h),
+          DailyPeriod(LocalTime.parse("12:00"), 1.h),
+          DailyPeriod(LocalTime.parse("12:00"), 1.h))),
+        Periodic(1.h, Seq(5.minutes, 10.minutes)))))
+
+      val times = ScheduleCalculator(schedule, zone, dateOffset = 0.s)
+        .simulate(TimeInterval(ts"2027-04-01T00:00:00Z", 24.h))
+        .take(20).map(_.next).toSeq
+
+      assert(times == Seq(
+        local("2027-04-01T10:05:00"),
+        local("2027-04-01T10:10:00"),
+        local("2027-04-01T12:05:00"),  // Identical periods do not repeat the cycles
+        local("2027-04-01T12:10:00")))
+
+    "Periodic with following period, while the previous cycle is late" in:
+      given zone: ZoneId = ZoneId.of("Europe/Mariehamn")
+
+      def times(schedule: Schedule): Seq[Timestamp] =
+        ScheduleCalculator(schedule, zone, dateOffset = 0.s)
+          .simulate(
+            TimeInterval(ts"2027-04-01T00:00:00Z", 24.h),
+            actionDuration = 35.minutes)
+          .take(2).map(_.next).toSeq
+
+      val following = Schedule(Seq(Scheme(
+        AdmissionTimeScheme(Seq(
+          DailyPeriod(LocalTime.parse("10:00"), 30.minutes),
+          DailyPeriod(LocalTime.parse("10:30"), 30.minutes))),
+        Periodic(30.minutes, Seq(0.s)))))
+
+      val single = Schedule(Seq(Scheme(
+        AdmissionTimeScheme(Seq(
+          DailyPeriod(LocalTime.parse("10:00"), 1.h))),
+        Periodic(30.minutes, Seq(0.s)))))
+
+      assert(times(following) == Seq(
+        local("2027-04-01T10:00:00"),
+        local("2027-04-01T10:30:00")))  // Following period starts immediately, job is late
+      assert(times(following) == times(single))
+
+    "Monthly date periods for shorter months are merged" in:
+      // Because february ends with its 29th day, later month days are mapped to this day,
+      // yielding many (maybe overlapping) periods (no good behaviour, I think).
+      given zone: ZoneId = ZoneId.of("Europe/Mariehamn")
+
+      val schedule = Schedule(Seq(Scheme(
+        AdmissionTimeScheme(Seq(
+          MonthlyDatePeriod(28, LocalTime.parse("08:00"), 30.minutes),
+          MonthlyDatePeriod(29, LocalTime.parse("09:00"), 30.minutes),
+          MonthlyDatePeriod(30, LocalTime.parse("10:00"), 30.minutes),
+          MonthlyDatePeriod(31, LocalTime.parse("11:00"), 30.minutes))),
+        Ticking(10.minutes))))
+
+      val times = ScheduleCalculator(schedule, zone, dateOffset = 0.s)
+        .simulate(TimeInterval(ts"2027-02-27T19:30:00Z", 70 * 24.h))
+        .take(100).map(_.next).toSeq
+
+      assert(times == Seq(
+        local("2027-02-28T08:00:00"), // 2027-02-28
+        local("2027-02-28T08:10:00"),
+        local("2027-02-28T08:20:00"),
+        local("2027-02-28T09:00:00"), // mapped from 29th
+        local("2027-02-28T09:10:00"),
+        local("2027-02-28T09:20:00"),
+        local("2027-02-28T10:00:00"), // mapped from 30th
+        local("2027-02-28T10:10:00"),
+        local("2027-02-28T10:20:00"),
+        local("2027-02-28T11:00:00"), // mapped from 31th
+        local("2027-02-28T11:10:00"),
+        local("2027-02-28T11:20:00"),
+
+        local("2027-03-28T08:00:00"), // 2027-03-28
+        local("2027-03-28T08:10:00"),
+        local("2027-03-28T08:20:00"),
+
+        local("2027-03-29T09:00:00"), // 2027-03-29
+        local("2027-03-29T09:10:00"),
+        local("2027-03-29T09:20:00"),
+
+        local("2027-03-30T10:00:00"), // 2027-03-30
+        local("2027-03-30T10:10:00"),
+        local("2027-03-30T10:20:00"),
+
+        local("2027-03-31T11:00:00"), // 2027-03-31
+        local("2027-03-31T11:10:00"),
+        local("2027-03-31T11:20:00"),
+
+        local("2027-04-28T08:00:00"), // 2027-04-28
+        local("2027-04-28T08:10:00"),
+        local("2027-04-28T08:20:00"),
+
+        local("2027-04-29T09:00:00"), // 2027-04-29
+        local("2027-04-29T09:10:00"),
+        local("2027-04-29T09:20:00"),
+
+        local("2027-04-30T10:00:00"), // 2027-04-30
+        local("2027-04-30T10:10:00"),
+        local("2027-04-30T10:20:00"),
+        local("2027-04-30T11:00:00"), // mapped from 31th
+        local("2027-04-30T11:10:00"),
+        local("2027-04-30T11:20:00")))
+
+      assert(times == Seq(
+        ts"2027-02-28T06:00:00Z",  // 08:00 Europe/Mariehamn (winter time, UTC+2)
+        ts"2027-02-28T06:10:00Z",
+        ts"2027-02-28T06:20:00Z",
+        ts"2027-02-28T07:00:00Z",  // 09:00
+        ts"2027-02-28T07:10:00Z",
+        ts"2027-02-28T07:20:00Z",
+        ts"2027-02-28T08:00:00Z",  // 10:00
+        ts"2027-02-28T08:10:00Z",
+        ts"2027-02-28T08:20:00Z",
+        ts"2027-02-28T09:00:00Z",  // 11:00
+        ts"2027-02-28T09:10:00Z",
+        ts"2027-02-28T09:20:00Z",
+
+        ts"2027-03-28T05:00:00Z",  // 08:00 (summer time since 01:00Z, UTC+3)
+        ts"2027-03-28T05:10:00Z",
+        ts"2027-03-28T05:20:00Z",
+
+        ts"2027-03-29T06:00:00Z",  // 09:00
+        ts"2027-03-29T06:10:00Z",
+        ts"2027-03-29T06:20:00Z",
+
+        ts"2027-03-30T07:00:00Z",  // 10:00
+        ts"2027-03-30T07:10:00Z",
+        ts"2027-03-30T07:20:00Z",
+
+        ts"2027-03-31T08:00:00Z",  // 11:00
+        ts"2027-03-31T08:10:00Z",
+        ts"2027-03-31T08:20:00Z",
+
+        ts"2027-04-28T05:00:00Z",  // 08:00
+        ts"2027-04-28T05:10:00Z",
+        ts"2027-04-28T05:20:00Z",
+
+        ts"2027-04-29T06:00:00Z",  // 09:00
+        ts"2027-04-29T06:10:00Z",
+        ts"2027-04-29T06:20:00Z",
+
+        ts"2027-04-30T07:00:00Z",  // 10:00
+        ts"2027-04-30T07:10:00Z",
+        ts"2027-04-30T07:20:00Z",
+        ts"2027-04-30T08:00:00Z",  // 11:00
+        ts"2027-04-30T08:10:00Z",
+        ts"2027-04-30T08:20:00Z"))
+
+    "JS-2296: Monthly date periods for 30th and 31st, with same daily periods" in:
+      // April has no 31st, so the 31st period is skipped in April (and not moved to April 30).
+      // May has both the 30th and the 31st.
+      given zone: ZoneId = ZoneId.of("Europe/Mariehamn")
+
+      val schedule = Schedule(Seq(Scheme(
+        AdmissionTimeScheme(Seq(
+          MonthlyDatePeriod(30, LocalTime.parse("10:00"), 1.h),
+          MonthlyDatePeriod(31, LocalTime.parse("10:00"), 1.h))),
+        Ticking(20.minutes))))
+
+      val times = ScheduleCalculator(schedule, zone, dateOffset = 0.s)
+        .simulate(TimeInterval(ts"2027-04-01T00:00:00Z", 61 * 24.h))
+        .take(20).map(_.next).toSeq
+
+      assert(times == Seq(
+        local("2027-04-30T10:00:00"),
+        local("2027-04-30T10:20:00"),
+        local("2027-04-30T10:40:00"),
+
+        local("2027-05-30T10:00:00"),
+        local("2027-05-30T10:20:00"),
+        local("2027-05-30T10:40:00"),
+
+        local("2027-05-31T10:00:00"),
+        local("2027-05-31T10:20:00"),
+        local("2027-05-31T10:40:00")))
+
+      assert(times == Seq(
+        ts"2027-04-30T07:00:00Z",  // 10:00 Europe/Mariehamn (summer time, UTC+3)
+        ts"2027-04-30T07:20:00Z",
+        ts"2027-04-30T07:40:00Z",
+
+        ts"2027-05-30T07:00:00Z",  // 10:00
+        ts"2027-05-30T07:20:00Z",
+        ts"2027-05-30T07:40:00Z",
+
+        ts"2027-05-31T07:00:00Z",  // 10:00
+        ts"2027-05-31T07:20:00Z",
+        ts"2027-05-31T07:40:00Z"))
+  }
+
+  "Continuous" - {
+    "limit" - {
+      "limit" in:
+        given zone: ZoneId = ZoneId.of("Europe/Mariehamn")
+
+        val schedule = Schedule(Seq(Scheme(
+          AdmissionTimeScheme(Seq(
+            MonthlyDatePeriod(1, LocalTime.parse("04:00"), 16.h))),
+          Continuous(pause = 1.minute, limit = Some(2)))))
+
+        val times = ScheduleCalculator(schedule, zone, dateOffset = 0.s)
+          .simulate(
+            TimeInterval(local("2027-04-01T00:00:00"), 70.days),
+            actionDuration = 20.minutes)
+          .take(20).map(_.next).toSeq
+
+        assert(times == Seq(
+          local("2027-04-01T04:00:00"), local("2027-04-01T04:21:00"),
+          local("2027-05-01T04:00:00"), local("2027-05-01T04:21:00"),
+          local("2027-06-01T04:00:00"), local("2027-06-01T04:21:00")))
+
+      "limit counter is reset when the period changes" in:
+        given zone: ZoneId = ZoneId.of("Europe/Mariehamn")
+
+        val schedule = Schedule(Seq(Scheme(
+          AdmissionTimeScheme(Seq(
+            MonthlyDatePeriod(1, LocalTime.parse("04:00"), 1.h),
+            MonthlyDatePeriod(1, LocalTime.parse("05:00"), 1.h))),
+          Continuous(pause = 1.minute, limit = Some(2)))))
+
+        val times = ScheduleCalculator(schedule, zone, dateOffset = 0.s)
+          .simulate(
+            TimeInterval(local("2027-04-01T00:00:00"), 70.days),
+            actionDuration = 20.minutes)
+          .take(8).map(_.next).toSeq
+
+        // Each period is limited to two cycles. The counter restarts in each period and each month.
+        assert(times == Seq(
+          local("2027-04-01T04:00:00"),
+          local("2027-04-01T04:21:00"),
+          local("2027-04-01T05:00:00"), // New period, counter reset, no pause
+          local("2027-04-01T05:21:00"),
+          local("2027-05-01T04:00:00"), // New month, counter reset
+          local("2027-05-01T04:21:00"),
+          local("2027-05-01T05:00:00"),
+          local("2027-05-01T05:21:00")))
+
+      "pause = 0 yields Epoch, limit counter is nevertheless not reset within a period" in:
+        given zone: ZoneId = ZoneId.of("Europe/Mariehamn")
+
+        val schedule = Schedule(Seq(Scheme(
+          AdmissionTimeScheme(Seq(
+            MonthlyDatePeriod(1, LocalTime.parse("04:00"), 16.h))),
+          Continuous(pause = 0.s, limit = Some(3)))))
+
+        val times = ScheduleCalculator(schedule, zone, dateOffset = 0.s)
+          .simulate(
+            TimeInterval(local("2027-04-01T00:00:00"), 70.days),
+            actionDuration = 20.minutes)
+          .take(20).map(_.next).toSeq
+
+        // Without pause, next is Epoch (start immediately). Each month has three cycles.
+        assert(times == Seq(
+          local("2027-04-01T04:00:00"), Timestamp.Epoch, Timestamp.Epoch,
+          local("2027-05-01T04:00:00"), Timestamp.Epoch, Timestamp.Epoch,
+          local("2027-06-01T04:00:00"), Timestamp.Epoch, Timestamp.Epoch))
+    }
+
+    "seamless periods and periods with gaps" in:
+      given zone: ZoneId = ZoneId.of("Europe/Mariehamn")
+
+      val schedule = Schedule(Seq(Scheme(
+        AdmissionTimeScheme(Seq(
+          MonthlyDatePeriod(1, LocalTime.parse("04:00"), 1.h),
+          MonthlyDatePeriod(1, LocalTime.parse("05:00"), 1.h),
+          MonthlyDatePeriod(1, LocalTime.parse("05:30"), 1.h))),
+        Continuous(pause = 1.minute))))
+
+      val times = ScheduleCalculator(schedule, zone, dateOffset = 0.s)
+        .simulate(
+          TimeInterval(local("2027-04-01T00:00:00"), 70.days),
+          actionDuration = 20.minutes)
+        .take(20).map(_.next).toSeq
+
+      assert(times == Seq(
+        local("2027-04-01T04:00:00"), // April
+        local("2027-04-01T04:21:00"),
+        local("2027-04-01T04:42:00"),
+        local("2027-04-01T05:03:00"), // Continue seamlessly in next period
+        local("2027-04-01T05:24:00"),
+        local("2027-04-01T05:45:00"),
+        local("2027-04-01T06:06:00"),
+        local("2027-04-01T06:27:00"),
+        local("2027-05-01T04:00:00"), // May
+        local("2027-05-01T04:21:00"),
+        local("2027-05-01T04:42:00"),
+        local("2027-05-01T05:03:00"), // Continue seamlessly in next period
+        local("2027-05-01T05:24:00"),
+        local("2027-05-01T05:45:00"),
+        local("2027-05-01T06:06:00"),
+        local("2027-05-01T06:27:00"),
+        local("2027-06-01T04:00:00"), // June
+        local("2027-06-01T04:21:00"),
+        local("2027-06-01T04:42:00"),
+        local("2027-06-01T05:03:00")))
+
+    "period with gap" in:
+      given zone: ZoneId = ZoneId.of("Europe/Mariehamn")
+
+      val schedule = Schedule(Seq(Scheme(
+        AdmissionTimeScheme(Seq(
+          MonthlyDatePeriod(1, LocalTime.parse("04:00"), 16.h/*20:00*/))),
+        Continuous(pause = 7.h))))
+
+      val times = ScheduleCalculator(schedule, zone, dateOffset = 0.s)
+        .simulate(
+          TimeInterval(local("2027-04-01T00:00:00"), 70.days),
+          actionDuration = 1.h)
+        .take(20).map(_.next).toSeq
+
+      assert(times == Seq(
+        local("2027-04-01T04:00:00"), local("2027-04-01T12:00:00"),
+        local("2027-05-01T04:00:00"), local("2027-05-01T12:00:00"),
+        local("2027-06-01T04:00:00"), local("2027-06-01T12:00:00")))
   }
 
   "ScheduleTester standard example" - {
