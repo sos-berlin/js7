@@ -310,7 +310,8 @@ final class ScheduleCalculatorTest extends OurTestSuite, ScheduleTester:
         local("2027-04-01T10:40:00"),
         local("2027-04-01T11:05:00"),  // New period
         local("2027-04-01T11:25:00"),
-        local("2027-04-01T11:50:00"))) // New period, ticks 20 minutes after period's begin
+        local("2027-04-01T11:30:00"),  // New period, late job (until 11:35) starts immediately
+        local("2027-04-01T11:50:00"))) // Ticks 20 minutes after period's begin
 
     "Periodic with following periods" in:
       given zone: ZoneId = ZoneId.of("Europe/Mariehamn")
@@ -331,6 +332,32 @@ final class ScheduleCalculatorTest extends OurTestSuite, ScheduleTester:
         local("2027-04-01T10:10:00"),
         local("2027-04-01T12:05:00"),  // Identical periods do not repeat the cycles
         local("2027-04-01T12:10:00")))
+
+    "Periodic with following period, while the previous cycle is late" in:
+      given zone: ZoneId = ZoneId.of("Europe/Mariehamn")
+
+      def times(schedule: Schedule): Seq[Timestamp] =
+        ScheduleCalculator(schedule, zone, dateOffset = 0.s)
+          .simulate(
+            TimeInterval(ts"2027-04-01T00:00:00Z", 24.h),
+            actionDuration = 35.minutes)
+          .take(2).map(_.next).toSeq
+
+      val following = Schedule(Seq(Scheme(
+        AdmissionTimeScheme(Seq(
+          DailyPeriod(LocalTime.parse("10:00"), 30.minutes),
+          DailyPeriod(LocalTime.parse("10:30"), 30.minutes))),
+        Periodic(30.minutes, Seq(0.s)))))
+
+      val single = Schedule(Seq(Scheme(
+        AdmissionTimeScheme(Seq(
+          DailyPeriod(LocalTime.parse("10:00"), 1.h))),
+        Periodic(30.minutes, Seq(0.s)))))
+
+      assert(times(following) == Seq(
+        local("2027-04-01T10:00:00"),
+        local("2027-04-01T10:30:00")))  // Following period starts immediately, job is late
+      assert(times(following) == times(single))
 
     "Monthly date periods for shorter months are merged" in:
       // Because february ends with its 29th day, later month days are mapped to this day,
@@ -476,7 +503,7 @@ final class ScheduleCalculatorTest extends OurTestSuite, ScheduleTester:
         ts"2027-05-30T07:20:00Z",
         ts"2027-05-30T07:40:00Z",
 
-        ts"2027-05-31T07:00:00Z",  // 11:00
+        ts"2027-05-31T07:00:00Z",  // 10:00
         ts"2027-05-31T07:20:00Z",
         ts"2027-05-31T07:40:00Z"))
   }

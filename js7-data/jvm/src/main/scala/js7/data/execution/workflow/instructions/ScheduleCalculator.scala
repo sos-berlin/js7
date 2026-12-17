@@ -72,19 +72,20 @@ extends ScheduleSimulator:
           .flatMap: (periodIndex, interval) =>
             val lastScheduledCycleStart = cycleState.next max interval.start
             val end = cycleState.end min interval.end
-            // interval.start is compared with (next max now), because Continuous may have
-            // set cycleState.next to Epoch.
             val isFirst = schemeIndex != cycleState.schemeIndex ||
-              interval.start > (cycleState.next max now) ||
               scheme.repeat.match
                 case _: Continuous =>
-                  // A period change starts a new cycle.
-                  periodIndex != cycleState.periodIndex
+                  // interval.start is compared with (next max now), because Continuous may have
+                  // set cycleState.next to Epoch.
+                  interval.start > (cycleState.next max now) ||
+                    // A period change starts a new cycle.
+                    periodIndex != cycleState.periodIndex
                 case _ =>
+                  // A period starting after cycleState.next restarts the cycle, even if the
+                  // previous cycle is still executing (a late job starts immediately).
                   // A period that has already started at cycleState.next continues the cycle,
                   // even if it is another (overlapping or identical) period (JS-2296).
-                  // Only a period starting after cycleState.next restarts the ticking.
-                  false
+                  interval.start > cycleState.next
 
             scheme.repeat.match
               case periodic: Periodic =>
