@@ -67,17 +67,25 @@ extends ScheduleSimulator:
   : Option[(schemeIndex: Int, periodIndex: Int, next: Timestamp, isNewPeriod: Boolean)] =
     schedule.schemes.view.zipWithIndex
       .flatMap: (scheme, schemeIndex) =>
-        scheme.admissionTimeScheme
-          .findTimeIntervals(now, until = cycleState.end, dateOffset)
+        scheme.admissionTimeScheme.findTimeIntervals(now, until = cycleState.end, dateOffset)
           // For each current or next (periodIndex, TimeInterval) in Schemes
           .flatMap: (periodIndex, interval) =>
             val lastScheduledCycleStart = cycleState.next max interval.start
             val end = cycleState.end min interval.end
-            val isFirst = schemeIndex != cycleState.schemeIndex
-              || periodIndex != cycleState.periodIndex
-              // A new interval of the same period.
-              // Continuous may have set cycleState.next to Epoch, so also compare with now.
-              || interval.start > (cycleState.next max now)
+            // interval.start is compared with (next max now), because Continuous may have
+            // set cycleState.next to Epoch.
+            val isFirst = schemeIndex != cycleState.schemeIndex ||
+              interval.start > (cycleState.next max now) ||
+              scheme.repeat.match
+                case _: Continuous =>
+                  // A period change starts a new cycle.
+                  periodIndex != cycleState.periodIndex
+                case _ =>
+                  // A period that has already started at cycleState.next continues the cycle,
+                  // even if it is another (overlapping or identical) period (JS-2296).
+                  // Only a period starting after cycleState.next restarts the ticking.
+                  false
+
             scheme.repeat.match
               case periodic: Periodic =>
                 nextPeriod(periodic, lastScheduledCycleStart, now, isFirst = isFirst, end)
