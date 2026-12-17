@@ -29,14 +29,15 @@ extends ScheduleSimulator:
     * @return The next CycleState or None when cycling ends
     */
   def nextCycleState(cycleState: CycleState, now: Timestamp): Option[CycleState] =
-    nextCycle(now, cycleState).flatMap: (schemeIndex, periodIndex, next) =>
+    nextCycle(now, cycleState).flatMap: (schemeIndex, periodIndex, next, isNewPeriod) =>
       val periodChanges = !cycleState.isInitial
         && (schemeIndex != cycleState.schemeIndex || periodIndex != cycleState.periodIndex)
       !(onlyOnePeriod && periodChanges) ?
         cycleState.copy(
           schemeIndex = schemeIndex,
           periodIndex = periodIndex,
-          index = if periodChanges then 1 else cycleState.index + 1,
+          // Reset the index when the period changes (seamless or after a gap)
+          index = if periodChanges || isNewPeriod then 1 else cycleState.index + 1,
           next = next)
 
   /** Call this just before the next scheduled cycle should start.
@@ -62,9 +63,8 @@ extends ScheduleSimulator:
           case None => Do.EndCycling
           case Some(cs) => Do.ChangeCycleState(cs)
 
-  /** @return next (schemeIndex, periodIndex, next: Timestamp).
-    */
-  private def nextCycle(now: Timestamp, cycleState: CycleState): Option[(Int, Int, Timestamp)] =
+  private def nextCycle(now: Timestamp, cycleState: CycleState)
+  : Option[(schemeIndex: Int, periodIndex: Int, next: Timestamp, isNewPeriod: Boolean)] =
     schedule.schemes.view.zipWithIndex
       .flatMap: (scheme, schemeIndex) =>
         scheme.admissionTimeScheme
@@ -75,6 +75,9 @@ extends ScheduleSimulator:
             val end = cycleState.end min interval.end
             val isFirst = schemeIndex != cycleState.schemeIndex
               || periodIndex != cycleState.periodIndex
+              // A new interval of the same period.
+              // Continuous may have set cycleState.next to Epoch, so also compare with now.
+              || interval.start > (cycleState.next max now)
             scheme.repeat.match
               case periodic: Periodic =>
                 nextPeriod(periodic, lastScheduledCycleStart, now, isFirst = isFirst, end)
@@ -88,15 +91,21 @@ extends ScheduleSimulator:
                     lastScheduledCycleStart + tickDuration * (!isFirst).toInt
 
               case Continuous(pause, limit) =>
-                val index = if isFirst then 0 else cycleState.index
-                limit.forall(index < _).thenSome:
-                  val next = (now max interval.start) + pause * (!isFirst).toInt
+                // The pause is skipped only for the first cycle of a scheme or when the interval
+                // starts after now (a gap). Seamless periods keep the pause.
+                // (The index is reset separately whenever the period changes.)
+                val isFirstContinuous =
+                  schemeIndex != cycleState.schemeIndex || interval.start > now
+                // The limit counter restarts when the period changes
+                val counter = if isFirst || isFirstContinuous then 0 else cycleState.index
+                limit.forall(counter < _).thenSome:
+                  val next = (now max interval.start) + pause * (!isFirstContinuous).toInt
                   if next <= now then Timestamp.Epoch else next
             .filter(_ < end)
             .map: next =>
-              (schemeIndex, periodIndex, next)
+              (schemeIndex, periodIndex, next, isFirst)
       // Select earliest TimeInterval
-      .minByOption((_, _, next) => next)
+      .minByOption((_, _, next, _) => next)
 
   private def nextPeriod(periodic: Periodic,
     last: Timestamp, now: Timestamp, isFirst: Boolean, end: Timestamp)
