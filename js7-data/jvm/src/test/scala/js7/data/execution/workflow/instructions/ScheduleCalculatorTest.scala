@@ -288,6 +288,30 @@ final class ScheduleCalculatorTest extends OurTestSuite, ScheduleTester:
         local("2027-04-01T10:20:00"),
         local("2027-04-01T10:40:00")))
 
+    "Ticking restarts at the start of a following period" in:
+      given zone: ZoneId = ZoneId.of("Europe/Mariehamn")
+
+      val schedule = Schedule(Seq(Scheme(
+        AdmissionTimeScheme(Seq(
+          DailyPeriod(LocalTime.parse("10:00"), 50.minutes),
+          DailyPeriod(LocalTime.parse("11:05"), 30.minutes),
+          DailyPeriod(LocalTime.parse("11:30"), 30.minutes))),
+        Ticking(20.minutes))))
+
+      val times = ScheduleCalculator(schedule, zone, dateOffset = 0.s)
+        .simulate(
+          TimeInterval(ts"2027-04-01T00:00:00Z", 24.h),
+          actionDuration = 10.minutes)
+        .take(20).map(_.next).toSeq
+
+      assert(times == Seq(
+        local("2027-04-01T10:00:00"),
+        local("2027-04-01T10:20:00"),
+        local("2027-04-01T10:40:00"),
+        local("2027-04-01T11:05:00"),  // New period
+        local("2027-04-01T11:25:00"),
+        local("2027-04-01T11:50:00"))) // New period, ticks 20 minutes after period's begin
+
     "Monthly date periods for shorter months are merged" in:
       // Because february ends with its 29th day, later month days are mapped to this day,
       // yielding many (maybe overlapping) periods (no good behaviour, I think).
