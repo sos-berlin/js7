@@ -269,6 +269,174 @@ final class ScheduleCalculatorTest extends OurTestSuite, ScheduleTester:
         ts"2021-10-31T02:00:00Z"))  // An hour is skipped!!!
   }
 
+  "Ticking in overlapping periods" - {
+    "JS-2296: Same ticking period again" in:
+      given zone: ZoneId = ZoneId.of("Europe/Mariehamn")
+
+      val schedule = Schedule(Seq(Scheme(
+        AdmissionTimeScheme(Seq(
+          DailyPeriod(LocalTime.parse("10:00"), 1.h),
+          DailyPeriod(LocalTime.parse("10:00"), 1.h))),
+        Ticking(20.minutes))))
+
+      val times = ScheduleCalculator(schedule, zone, dateOffset = 0.s)
+        .simulate(TimeInterval(ts"2027-04-01T00:00:00Z", 24.h))
+        .take(20).map(_.next).toSeq
+
+      assert(times == Seq(
+        local("2027-04-01T10:00:00"),
+        local("2027-04-01T10:20:00"),
+        local("2027-04-01T10:40:00")))
+
+    "Monthly date periods for shorter months are merged" in:
+      // Because february ends with its 29th day, later month days are mapped to this day,
+      // yielding many (maybe overlapping) periods (no good behaviour, I think).
+      given zone: ZoneId = ZoneId.of("Europe/Mariehamn")
+
+      val schedule = Schedule(Seq(Scheme(
+        AdmissionTimeScheme(Seq(
+          MonthlyDatePeriod(28, LocalTime.parse("08:00"), 30.minutes),
+          MonthlyDatePeriod(29, LocalTime.parse("09:00"), 30.minutes),
+          MonthlyDatePeriod(30, LocalTime.parse("10:00"), 30.minutes),
+          MonthlyDatePeriod(31, LocalTime.parse("11:00"), 30.minutes))),
+        Ticking(10.minutes))))
+
+      val times = ScheduleCalculator(schedule, zone, dateOffset = 0.s)
+        .simulate(TimeInterval(ts"2027-02-27T19:30:00Z", 70 * 24.h))
+        .take(100).map(_.next).toSeq
+
+      assert(times == Seq(
+        local("2027-02-28T08:00:00"), // 2027-02-28
+        local("2027-02-28T08:10:00"),
+        local("2027-02-28T08:20:00"),
+        local("2027-02-28T09:00:00"), // mapped from 29th
+        local("2027-02-28T09:10:00"),
+        local("2027-02-28T09:20:00"),
+        local("2027-02-28T10:00:00"), // mapped from 30th
+        local("2027-02-28T10:10:00"),
+        local("2027-02-28T10:20:00"),
+        local("2027-02-28T11:00:00"), // mapped from 31th
+        local("2027-02-28T11:10:00"),
+        local("2027-02-28T11:20:00"),
+
+        local("2027-03-28T08:00:00"), // 2027-03-28
+        local("2027-03-28T08:10:00"),
+        local("2027-03-28T08:20:00"),
+
+        local("2027-03-29T09:00:00"), // 2027-03-29
+        local("2027-03-29T09:10:00"),
+        local("2027-03-29T09:20:00"),
+
+        local("2027-03-30T10:00:00"), // 2027-03-30
+        local("2027-03-30T10:10:00"),
+        local("2027-03-30T10:20:00"),
+
+        local("2027-03-31T11:00:00"), // 2027-03-31
+        local("2027-03-31T11:10:00"),
+        local("2027-03-31T11:20:00"),
+
+        local("2027-04-28T08:00:00"), // 2027-04-28
+        local("2027-04-28T08:10:00"),
+        local("2027-04-28T08:20:00"),
+
+        local("2027-04-29T09:00:00"), // 2027-04-29
+        local("2027-04-29T09:10:00"),
+        local("2027-04-29T09:20:00"),
+
+        local("2027-04-30T10:00:00"), // 2027-04-30
+        local("2027-04-30T10:10:00"),
+        local("2027-04-30T10:20:00"),
+        local("2027-04-30T11:00:00"), // mapped from 31th
+        local("2027-04-30T11:10:00"),
+        local("2027-04-30T11:20:00")))
+
+      assert(times == Seq(
+        ts"2027-02-28T06:00:00Z",  // 08:00 Europe/Mariehamn (winter time, UTC+2)
+        ts"2027-02-28T06:10:00Z",
+        ts"2027-02-28T06:20:00Z",
+        ts"2027-02-28T07:00:00Z",  // 09:00
+        ts"2027-02-28T07:10:00Z",
+        ts"2027-02-28T07:20:00Z",
+        ts"2027-02-28T08:00:00Z",  // 10:00
+        ts"2027-02-28T08:10:00Z",
+        ts"2027-02-28T08:20:00Z",
+        ts"2027-02-28T09:00:00Z",  // 11:00
+        ts"2027-02-28T09:10:00Z",
+        ts"2027-02-28T09:20:00Z",
+
+        ts"2027-03-28T05:00:00Z",  // 08:00 (summer time since 01:00Z, UTC+3)
+        ts"2027-03-28T05:10:00Z",
+        ts"2027-03-28T05:20:00Z",
+
+        ts"2027-03-29T06:00:00Z",  // 09:00
+        ts"2027-03-29T06:10:00Z",
+        ts"2027-03-29T06:20:00Z",
+
+        ts"2027-03-30T07:00:00Z",  // 10:00
+        ts"2027-03-30T07:10:00Z",
+        ts"2027-03-30T07:20:00Z",
+
+        ts"2027-03-31T08:00:00Z",  // 11:00
+        ts"2027-03-31T08:10:00Z",
+        ts"2027-03-31T08:20:00Z",
+
+        ts"2027-04-28T05:00:00Z",  // 08:00
+        ts"2027-04-28T05:10:00Z",
+        ts"2027-04-28T05:20:00Z",
+
+        ts"2027-04-29T06:00:00Z",  // 09:00
+        ts"2027-04-29T06:10:00Z",
+        ts"2027-04-29T06:20:00Z",
+
+        ts"2027-04-30T07:00:00Z",  // 10:00
+        ts"2027-04-30T07:10:00Z",
+        ts"2027-04-30T07:20:00Z",
+        ts"2027-04-30T08:00:00Z",  // 11:00
+        ts"2027-04-30T08:10:00Z",
+        ts"2027-04-30T08:20:00Z"))
+
+    "JS-2296: Monthly date periods for 30th and 31st, with same daily periods" in:
+      // April has no 31st, so the 31st period is skipped in April (and not moved to April 30).
+      // May has both the 30th and the 31st.
+      given zone: ZoneId = ZoneId.of("Europe/Mariehamn")
+
+      val schedule = Schedule(Seq(Scheme(
+        AdmissionTimeScheme(Seq(
+          MonthlyDatePeriod(30, LocalTime.parse("10:00"), 1.h),
+          MonthlyDatePeriod(31, LocalTime.parse("10:00"), 1.h))),
+        Ticking(20.minutes))))
+
+      val times = ScheduleCalculator(schedule, zone, dateOffset = 0.s)
+        .simulate(TimeInterval(ts"2027-04-01T00:00:00Z", 61 * 24.h))
+        .take(20).map(_.next).toSeq
+
+      assert(times == Seq(
+        local("2027-04-30T10:00:00"),
+        local("2027-04-30T10:20:00"),
+        local("2027-04-30T10:40:00"),
+
+        local("2027-05-30T10:00:00"),
+        local("2027-05-30T10:20:00"),
+        local("2027-05-30T10:40:00"),
+
+        local("2027-05-31T10:00:00"),
+        local("2027-05-31T10:20:00"),
+        local("2027-05-31T10:40:00")))
+
+      assert(times == Seq(
+        ts"2027-04-30T07:00:00Z",  // 10:00 Europe/Mariehamn (summer time, UTC+3)
+        ts"2027-04-30T07:20:00Z",
+        ts"2027-04-30T07:40:00Z",
+
+        ts"2027-05-30T07:00:00Z",  // 10:00
+        ts"2027-05-30T07:20:00Z",
+        ts"2027-05-30T07:40:00Z",
+
+        ts"2027-05-31T07:00:00Z",  // 11:00
+        ts"2027-05-31T07:20:00Z",
+        ts"2027-05-31T07:40:00Z"))
+  }
+
   "Continuous" - {
     "limit" - {
       "limit" in:
