@@ -91,6 +91,8 @@ object HeapWatch:
     }${toKiBGiB(committed)} ${
       if committed == max then
         "committed and maximum"
+      else if max <= 0 then // max == -1 means undefined
+        "committed"
       else
         s"committed, ${
           (used.toDouble / max * 100).toLong
