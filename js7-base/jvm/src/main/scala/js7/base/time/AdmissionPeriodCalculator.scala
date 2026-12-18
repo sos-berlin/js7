@@ -50,11 +50,11 @@ sealed trait AdmissionPeriodCalculator:
         for
           next <- nextCalendarPeriodStart(local) if local < next
           skipped = restriction.skipRestriction(next, dateOffset = dateOffset)
-          localInterval <- toLocalInterval(skipped)
         yield
-          localInterval -> skipped
-      .takeWhile:
-        _.startsBefore(until)
+          (toLocalInterval(skipped) -> skipped) -> skipped
+      .takeWhile: (maybeInterval, local) =>
+        maybeInterval.fold(local < until)(_.startsBefore(until))
+      .flatMap(_._1)
       // first may be duplicate with the first LocalInterval of the tail
       .dropWhile(first contains _)
     .filter:
@@ -94,33 +94,36 @@ object AdmissionPeriodCalculator:
 
   private[time] trait DayPeriodCalculator
   extends AdmissionPeriodCalculator:
+    /** Start of the calendar period containing `local`, ignoring `dateOffset`. */
     protected def calendarPeriodStartWithoutDateOffset(local: LocalDateTime): LocalDateTime
 
     /** The calendar period may be something like a whole day, week or month. */
     private[time] final def calendarPeriodStart(local: LocalDateTime): LocalDateTime =
       calendarPeriodStartWithoutDateOffset(local.minus(dateOffset)).plus(dateOffset)
 
-    final def hasAdmissionPeriodStartForDay(localDate: LocalDate)(using ZoneId) =
-      localDate == admissionPeriodStart(LocalDateTime.of(localDate, MIDNIGHT)).toLocalDate
+    // The day is compared without dateOffset, but the restriction (month) uses dateOffset.
+    // This is harmless, because all callers use a dateOffset of 0.
+    final def hasAdmissionPeriodStartForDay(localDate: LocalDate)(using ZoneId): Boolean =
+      maybeAdmissionPeriodStart(LocalDateTime.of(localDate, MIDNIGHT))
+        .exists: start =>
+          localDate == start.toLocalDate
 
-    final def toLocalInterval(local: LocalDateTime)(using ZoneId) =
-      Some(toLocalInterval0(local))
-
-    private def toLocalInterval0(local: LocalDateTime)(using ZoneId) =
+    final def toLocalInterval(local: LocalDateTime)(using ZoneId): Option[LocalInterval] =
       val normalizedLocal = local//.normalize
-      val lastInterval = toLocalInterval1(calendarPeriodStart(normalizedLocal) - JEpsilon)
-      if lastInterval.contains(normalizedLocal) then
-        lastInterval
-      else
-        // Overlap from last calendar period — TODO Caller should check overlap
-        toLocalInterval1(normalizedLocal)
+      toLocalInterval1(calendarPeriodStart(normalizedLocal) - JEpsilon)
+        .filter(_.contains(normalizedLocal))
+        .orElse:
+          // Overlap from last calendar period — TODO Caller should check overlap
+          toLocalInterval1(normalizedLocal)
 
-    private def toLocalInterval1(local: LocalDateTime) =
-      LocalInterval(admissionPeriodStart(local), duration)
+    private def toLocalInterval1(local: LocalDateTime): Option[LocalInterval] =
+      maybeAdmissionPeriodStart(local).map(LocalInterval(_, duration))
 
+    /** Duration of the admission period. */
     protected def duration: FiniteDuration
 
-    private[time] def admissionPeriodStart(local: LocalDateTime): LocalDateTime
+    /** None if the calendar period has no admission period start (like day 31 in April). */
+    private[time] def maybeAdmissionPeriodStart(local: LocalDateTime): Option[LocalDateTime]
 
     override def toString =
       admissionPeriod.toString
@@ -142,11 +145,12 @@ object AdmissionPeriodCalculator:
     def nextCalendarPeriodStart(local: LocalDateTime) =
       Some(calendarPeriodStart(local).plusDays(7))
 
-    private[time] def admissionPeriodStart(local: LocalDateTime) =
-      LocalDateTime.ofEpochSecond(
-        startOfWeek(local) + admissionPeriod.secondOfWeek,
-        0,
-        NoOffset)
+    private[time] def maybeAdmissionPeriodStart(local: LocalDateTime) =
+      Some:
+        LocalDateTime.ofEpochSecond(
+          startOfWeek(local) + admissionPeriod.secondOfWeek,
+          0,
+          NoOffset)
 
   private[time] def startOfWeek(local: LocalDateTime): Long =
     local.toEpochSecond(NoOffset) - sinceStartOfWeek(local.toEpochSecond(NoOffset))
@@ -169,10 +173,11 @@ object AdmissionPeriodCalculator:
     def nextCalendarPeriodStart(local: LocalDateTime) =
       Some(calendarPeriodStart(local).plusDays(1))
 
-    private[time] def admissionPeriodStart(local: LocalDateTime) =
-      LocalDateTime.of(
-        local.toLocalDate,
-        LocalTime.ofSecondOfDay(admissionPeriod.secondOfDay))
+    private[time] def maybeAdmissionPeriodStart(local: LocalDateTime) =
+      Some:
+        LocalDateTime.of(
+          local.toLocalDate,
+          LocalTime.ofSecondOfDay(admissionPeriod.secondOfDay))
 
 
   private[time] final class MonthlyDatePeriodCalculator(
@@ -188,12 +193,10 @@ object AdmissionPeriodCalculator:
     def nextCalendarPeriodStart(local: LocalDateTime) =
       Some(calendarPeriodStart(local).plusMonths(1))
 
-    private[time] def admissionPeriodStart(local: LocalDateTime) =
+    /** None if the month does not have the requested day. */
+    private[time] def maybeAdmissionPeriodStart(local: LocalDateTime) =
       val a = startOfMonth(local).plusSeconds(admissionPeriod.secondOfMonth)
-      if a.getMonth == local.getMonth then
-        a
-      else
-        endOfMonth(local).plusSeconds(admissionPeriod.secondOfDay)
+      (a.getMonth == local.getMonth) ? a
 
 
   private[time] final class MonthlyLastDatePeriodCalculator(
@@ -209,10 +212,11 @@ object AdmissionPeriodCalculator:
     def nextCalendarPeriodStart(local: LocalDateTime) =
       Some(calendarPeriodStart(local).plusMonths(1))
 
-    private[time] def admissionPeriodStart(local: LocalDateTime) =
-      startOfMonth(local)
-        .plusMonths(1)
-        .plusSeconds(admissionPeriod.lastSecondOfMonth)
+    private[time] def maybeAdmissionPeriodStart(local: LocalDateTime) =
+      Some:
+        startOfMonth(local)
+          .plusMonths(1)
+          .plusSeconds(admissionPeriod.lastSecondOfMonth)
 
 
   private[time] final class MonthlyWeekdayPeriodCalculator(
@@ -228,7 +232,7 @@ object AdmissionPeriodCalculator:
     def nextCalendarPeriodStart(local: LocalDateTime) =
       Some(calendarPeriodStart(local).plusMonths(1))
 
-    private[time] def admissionPeriodStart(local: LocalDateTime): LocalDateTime =
+    private[time] def maybeAdmissionPeriodStart(local: LocalDateTime): Option[LocalDateTime] =
       val startOfMonthSeconds = startOfMonth(local).toEpochSecond(NoOffset)
       val startOfMonthSinceMonday = sinceStartOfWeek(startOfMonthSeconds)
       val shiftWeek =
@@ -238,7 +242,7 @@ object AdmissionPeriodCalculator:
           0
       val seconds = startOfMonthSeconds - startOfMonthSinceMonday + shiftWeek +
         admissionPeriod.secondOfWeeks
-      LocalDateTime.ofEpochSecond(seconds, 0, NoOffset)
+      Some(LocalDateTime.ofEpochSecond(seconds, 0, NoOffset))
 
 
   private[time] final class MonthlyLastWeekdayPeriodCalculator(
@@ -254,14 +258,14 @@ object AdmissionPeriodCalculator:
     def nextCalendarPeriodStart(local: LocalDateTime) =
       Some(calendarPeriodStart(local).plusMonths(1))
 
-    private[time] def admissionPeriodStart(local: LocalDateTime) =
+    private[time] def maybeAdmissionPeriodStart(local: LocalDateTime) =
       val endOfMonthSecond = endOfMonth(local).toEpochSecond(NoOffset)
       val endOfMonthSinceMonday = sinceStartOfWeek(endOfMonthSecond)
       val shiftWeek = (endOfMonthSinceMonday / DaySeconds < admissionPeriod.dayOfWeek).toInt
       val second = endOfMonthSecond - endOfMonthSinceMonday +
         (admissionPeriod.shiftWeeks - shiftWeek) * WeekSeconds +
         admissionPeriod.secondOfWeek
-      LocalDateTime.ofEpochSecond(second, 0, NoOffset)
+      Some(LocalDateTime.ofEpochSecond(second, 0, NoOffset))
 
 
   private[time] final class SpecificDatePeriodCalculator(
@@ -278,11 +282,11 @@ object AdmissionPeriodCalculator:
       localDateTime
 
     def nextCalendarPeriodStart(local: LocalDateTime) =
-      val next = admissionPeriodStart(local) + dateOffset
+      val next = localDateTime + dateOffset
       (local <= next) ? next
 
-    private[time] def admissionPeriodStart(local: LocalDateTime) =
-      localDateTime
+    private[time] def maybeAdmissionPeriodStart(local: LocalDateTime) =
+      Some(localDateTime)
 
 
   private def startOfMonth(local: LocalDateTime): LocalDateTime =

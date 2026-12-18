@@ -126,8 +126,6 @@ final class AdmissionTimeSchemeForJavaTimeTest extends OurTestSuite:
       Seq(
         // 2023
         2 -> LocalInterval(local("2023-02-27T01:00"), 1.h),
-        0 -> LocalInterval(local("2023-02-28T02:00"), 6.h),
-        1 -> LocalInterval(local("2023-02-28T12:00"), 1.h),
 
         // 2024 leap year
         2 -> LocalInterval(local("2024-02-26T01:00"), 1.h),
@@ -136,18 +134,12 @@ final class AdmissionTimeSchemeForJavaTimeTest extends OurTestSuite:
 
         // 2025
         2 -> LocalInterval(local("2025-02-24T01:00"), 1.h),
-        0 -> LocalInterval(local("2025-02-28T02:00"), 6.h),
-        1 -> LocalInterval(local("2025-02-28T12:00"), 1.h),
 
         // 2026
         2 -> LocalInterval(local("2026-02-23T01:00"), 1.h),
-        0 -> LocalInterval(local("2026-02-28T02:00"), 6.h),
-        1 -> LocalInterval(local("2026-02-28T12:00"), 1.h),
 
         // 2027
         2 -> LocalInterval(local("2027-02-22T01:00"), 1.h),
-        0 -> LocalInterval(local("2027-02-28T02:00"), 6.h),
-        1 -> LocalInterval(local("2027-02-28T12:00"), 1.h),
 
         // 2028 leap year
         2 -> LocalInterval(local("2028-02-28T01:00"), 1.h),
@@ -156,18 +148,12 @@ final class AdmissionTimeSchemeForJavaTimeTest extends OurTestSuite:
 
         // 2029
         2 -> LocalInterval(local("2029-02-26T01:00"), 1.h),
-        0 -> LocalInterval(local("2029-02-28T02:00"), 6.h),
-        1 -> LocalInterval(local("2029-02-28T12:00"), 1.h),
 
         // 2030
         2 -> LocalInterval(local("2030-02-25T01:00"), 1.h),
-        0 -> LocalInterval(local("2030-02-28T02:00"), 6.h),
-        1 -> LocalInterval(local("2030-02-28T12:00"), 1.h),
 
         // 2031
         2 -> LocalInterval(local("2031-02-24T01:00"), 1.h),
-        0 -> LocalInterval(local("2031-02-28T02:00"), 6.h),
-        1 -> LocalInterval(local("2031-02-28T12:00"), 1.h),
 
         // 2032 leap year
         2 -> LocalInterval(local("2032-02-23T01:00"), 1.h),
@@ -175,9 +161,7 @@ final class AdmissionTimeSchemeForJavaTimeTest extends OurTestSuite:
         1 -> LocalInterval(local("2032-02-29T12:00"), 1.h),
 
         // 2033
-        2 -> LocalInterval(local("2033-02-28T01:00"), 1.h),
-        0 -> LocalInterval(local("2033-02-28T02:00"), 6.h),
-        1 -> LocalInterval(local("2033-02-28T12:00"), 1.h)))
+        2 -> LocalInterval(local("2033-02-28T01:00"), 1.h)))
 
   "Periods that start between midnight and dateOffset" - {
     assert(dateOffset == 5.h)
