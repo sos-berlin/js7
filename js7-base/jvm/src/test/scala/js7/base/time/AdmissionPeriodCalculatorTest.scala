@@ -72,15 +72,15 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
         assert(calculator.admissionPeriod.dayName == "Tuesday")
 
       "admissionPeriodStart" in:
-        import calculator.admissionPeriodStart
-        assert(admissionPeriodStart(localDT("2022-05-01T00:00")) == localDT("2022-04-26T03:00"))
-        assert(admissionPeriodStart(localDT("2022-05-01T01:00")) == localDT("2022-04-26T03:00"))
-        assert(admissionPeriodStart(localDT("2022-05-02T00:00")) == localDT("2022-05-03T03:00"))
-        assert(admissionPeriodStart(localDT("2022-05-02T03:00")) == localDT("2022-05-03T03:00"))
-        assert(admissionPeriodStart(localDT("2022-05-02T04:00")) == localDT("2022-05-03T03:00"))
-        assert(admissionPeriodStart(localDT("2022-05-07T00:00")) == localDT("2022-05-03T03:00"))
-        assert(admissionPeriodStart(localDT("2022-05-07T23:59")) == localDT("2022-05-03T03:00"))
-        assert(admissionPeriodStart(localDT("2022-05-08T00:00")) == localDT("2022-05-03T03:00"))
+        import calculator.maybeAdmissionPeriodStart
+        assert(maybeAdmissionPeriodStart(localDT("2022-05-01T00:00")) == Some(localDT("2022-04-26T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2022-05-01T01:00")) == Some(localDT("2022-04-26T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2022-05-02T00:00")) == Some(localDT("2022-05-03T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2022-05-02T03:00")) == Some(localDT("2022-05-03T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2022-05-02T04:00")) == Some(localDT("2022-05-03T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2022-05-07T00:00")) == Some(localDT("2022-05-03T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2022-05-07T23:59")) == Some(localDT("2022-05-03T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2022-05-08T00:00")) == Some(localDT("2022-05-03T03:00")))
 
       "toLocalInterval" in:
         assert(calculator.toLocalInterval(localDT("2021-03-01T00:00")) ==
@@ -147,14 +147,14 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
       assert(dailyPeriod.secondOfDay == 8*3600)
 
     "admissionPeriodStart" in:
-      val calculator = new DailyPeriodCalculator(dailyPeriod, Unrestricted, dateOffset = dateOffset.toJava)
-      import calculator.admissionPeriodStart
-      assert(admissionPeriodStart(localDT("2021-10-01T00:00")) == localDT("2021-10-01T08:00"))
-      assert(admissionPeriodStart(localDT("2021-10-01T01:00")) == localDT("2021-10-01T08:00"))
-      assert(admissionPeriodStart(localDT("2021-10-02T00:00")) == localDT("2021-10-02T08:00"))
-      assert(admissionPeriodStart(localDT("2021-10-02T08:00")) == localDT("2021-10-02T08:00"))
-      assert(admissionPeriodStart(localDT("2021-10-02T09:00")) == localDT("2021-10-02T08:00"))
-      assert(admissionPeriodStart(localDT("2021-08-29T00:00")) == localDT("2021-08-29T08:00"))
+      val calculator = DailyPeriodCalculator(dailyPeriod, Unrestricted, dateOffset.toJava)
+      import calculator.maybeAdmissionPeriodStart
+      assert(maybeAdmissionPeriodStart(localDT("2021-10-01T00:00")) == Some(localDT("2021-10-01T08:00")))
+      assert(maybeAdmissionPeriodStart(localDT("2021-10-01T01:00")) == Some(localDT("2021-10-01T08:00")))
+      assert(maybeAdmissionPeriodStart(localDT("2021-10-02T00:00")) == Some(localDT("2021-10-02T08:00")))
+      assert(maybeAdmissionPeriodStart(localDT("2021-10-02T08:00")) == Some(localDT("2021-10-02T08:00")))
+      assert(maybeAdmissionPeriodStart(localDT("2021-10-02T09:00")) == Some(localDT("2021-10-02T08:00")))
+      assert(maybeAdmissionPeriodStart(localDT("2021-08-29T00:00")) == Some(localDT("2021-08-29T08:00")))
 
     "toLocalInterval" in:
       assert(calculator.toLocalInterval(localDT("2021-10-01T00:00")) ==
@@ -268,15 +268,15 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
       // Results are indifferent to dateOffset
 
       "admissionPeriodStart" in:
-        import calculator.admissionPeriodStart
-        assert(admissionPeriodStart(localDT("2021-03-01T00:00")) == localDT("2021-03-02T03:00"))
-        assert(admissionPeriodStart(localDT("2021-03-01T01:00")) == localDT("2021-03-02T03:00"))
-        assert(admissionPeriodStart(localDT("2021-03-02T00:00")) == localDT("2021-03-02T03:00"))
-        assert(admissionPeriodStart(localDT("2021-03-02T03:00")) == localDT("2021-03-02T03:00"))
-        assert(admissionPeriodStart(localDT("2021-03-02T04:00")) == localDT("2021-03-02T03:00"))
-        assert(admissionPeriodStart(localDT("2021-03-31T00:00")) == localDT("2021-03-02T03:00"))
-        assert(admissionPeriodStart(localDT("2021-03-31T23:59")) == localDT("2021-03-02T03:00"))
-        assert(admissionPeriodStart(localDT("2021-04-01T00:00")) == localDT("2021-04-02T03:00"))
+        import calculator.maybeAdmissionPeriodStart
+        assert(maybeAdmissionPeriodStart(localDT("2021-03-01T00:00")) == Some(localDT("2021-03-02T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2021-03-01T01:00")) == Some(localDT("2021-03-02T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2021-03-02T00:00")) == Some(localDT("2021-03-02T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2021-03-02T03:00")) == Some(localDT("2021-03-02T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2021-03-02T04:00")) == Some(localDT("2021-03-02T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2021-03-31T00:00")) == Some(localDT("2021-03-02T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2021-03-31T23:59")) == Some(localDT("2021-03-02T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2021-04-01T00:00")) == Some(localDT("2021-04-02T03:00")))
 
       "toLocalInterval" in:
         assert(calculator.toLocalInterval(localDT("2021-03-01T00:00")) ==
@@ -320,18 +320,24 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
           assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2021-03-04")))
       }
 
-    "Use last day of month if month does not have the requested day" in:
+    "Skip month if it does not have the requested day (JS-2296)" in:
       val period = MonthlyDatePeriod(31, LocalTime.parse("03:00"), 1.h)
       val calc = AdmissionPeriodCalculator(period, Unrestricted, dateOffset = 0.h)
         .asInstanceOf[MonthlyDatePeriodCalculator]
-      assert(calc.admissionPeriodStart(localDT("2022-02-01T00:00")) == localDT("2022-02-28T03:00"))
-      assert(calc.admissionPeriodStart(localDT("2022-03-01T00:00")) == localDT("2022-03-31T03:00"))
-      assert(calc.admissionPeriodStart(localDT("2022-04-01T00:00")) == localDT("2022-04-30T03:00"))
+      assert(calc.maybeAdmissionPeriodStart(localDT("2022-02-01T00:00")).isEmpty)
+      assert(calc.maybeAdmissionPeriodStart(localDT("2022-03-01T00:00")) ==
+        Some(localDT("2022-03-31T03:00")))
+      assert(calc.maybeAdmissionPeriodStart(localDT("2022-04-01T00:00")).isEmpty)
 
-      assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-02-28")))
+      assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-02-28")))
       assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-03-30")))
       assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-03-31")))
-      assert(calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-04-30")))
+      assert(!calc.hasAdmissionPeriodStartForDay(LocalDate.parse("2022-04-30")))
+
+      assert(calc.findLocalIntervals(localDT("2022-02-01T00:00"), localDT("2022-06-01T00:00")).toList ==
+        List(
+          LocalInterval(localDT("2022-03-31T03:00"), 1.h),
+          LocalInterval(localDT("2022-05-31T03:00"), 1.h)))
   }
 
   "MonthlyLastDatePeriod" - {
@@ -374,12 +380,12 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
       // Results are indifferent to dateOffset
 
       "admissionPeriodStart" in:
-        import calculator.admissionPeriodStart
-        assert(admissionPeriodStart(localDT("2022-06-01T00:00")) == localDT("2022-06-29T03:00"))
-        assert(admissionPeriodStart(localDT("2022-06-01T01:00")) == localDT("2022-06-29T03:00"))
-        assert(admissionPeriodStart(localDT("2022-06-30T03:00")) == localDT("2022-06-29T03:00"))
-        assert(admissionPeriodStart(localDT("2022-06-30T23:59")) == localDT("2022-06-29T03:00"))
-        assert(admissionPeriodStart(localDT("2022-07-01T00:00")) == localDT("2022-07-30T03:00"))
+        import calculator.maybeAdmissionPeriodStart
+        assert(maybeAdmissionPeriodStart(localDT("2022-06-01T00:00")) == Some(localDT("2022-06-29T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2022-06-01T01:00")) == Some(localDT("2022-06-29T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2022-06-30T03:00")) == Some(localDT("2022-06-29T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2022-06-30T23:59")) == Some(localDT("2022-06-29T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2022-07-01T00:00")) == Some(localDT("2022-07-30T03:00")))
 
       "toLocalInterval" in:
         assert(calculator.toLocalInterval(localDT("2021-03-01T00:00")) ==
@@ -493,15 +499,15 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
       // Results are indifferent to dateOffset
 
       "admissionPeriodStart" in:
-        import calculator.admissionPeriodStart
+        import calculator.maybeAdmissionPeriodStart
 
-        assert(admissionPeriodStart(localDT("2022-07-01T00:00")) == localDT("2022-07-08T03:00"))
-        assert(admissionPeriodStart(localDT("2022-12-01T00:00")) == localDT("2022-12-09T03:00"))
-        assert(admissionPeriodStart(localDT("2022-06-01T00:00")) == localDT("2022-06-10T03:00"))
-        assert(admissionPeriodStart(localDT("2022-02-01T00:00")) == localDT("2022-02-11T03:00"))
-        assert(admissionPeriodStart(localDT("2022-08-01T00:00")) == localDT("2022-08-12T03:00"))
-        assert(admissionPeriodStart(localDT("2022-05-01T00:00")) == localDT("2022-05-13T03:00"))
-        assert(admissionPeriodStart(localDT("2022-10-01T00:00")) == localDT("2022-10-14T03:00"))
+        assert(maybeAdmissionPeriodStart(localDT("2022-07-01T00:00")) == Some(localDT("2022-07-08T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2022-12-01T00:00")) == Some(localDT("2022-12-09T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2022-06-01T00:00")) == Some(localDT("2022-06-10T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2022-02-01T00:00")) == Some(localDT("2022-02-11T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2022-08-01T00:00")) == Some(localDT("2022-08-12T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2022-05-01T00:00")) == Some(localDT("2022-05-13T03:00")))
+        assert(maybeAdmissionPeriodStart(localDT("2022-10-01T00:00")) == Some(localDT("2022-10-14T03:00")))
 
       "toLocalInterval" in:
         assert(calculator.toLocalInterval(localDT("2022-07-01T00:00")) ==
@@ -620,17 +626,17 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
       // Results are indifferent to dateOffset
 
       "admissionPeriodStart" in:
-        import calculator.admissionPeriodStart
+        import calculator.maybeAdmissionPeriodStart
                                                                                                  // 1st last
-        assert(admissionPeriodStart(localDT("2022-06-01T00:00")) == localDT("2022-06-17T03:00")) // mon thu
-        assert(admissionPeriodStart(localDT("2022-02-01T00:00")) == localDT("2022-02-18T03:00")) // tue mon
-        assert(admissionPeriodStart(localDT("2022-08-01T00:00")) == localDT("2022-08-19T03:00")) // mon wed
-        assert(admissionPeriodStart(localDT("2021-08-01T00:00")) == localDT("2021-08-20T03:00")) // sun tue
-        assert(admissionPeriodStart(localDT("2022-10-01T00:00")) == localDT("2022-10-21T03:00")) // sun mon
-        assert(admissionPeriodStart(localDT("2022-07-01T00:00")) == localDT("2022-07-22T03:00")) // fri sun
-        assert(admissionPeriodStart(localDT("2022-12-01T00:00")) == localDT("2022-12-23T03:00")) // thu sat
-        assert(admissionPeriodStart(localDT("2022-01-01T00:00")) == localDT("2022-01-21T03:00")) // sun mon
-        assert(admissionPeriodStart(localDT("2022-09-01T00:00")) == localDT("2022-09-23T03:00")) // thu fri
+        assert(maybeAdmissionPeriodStart(localDT("2022-06-01T00:00")) == Some(localDT("2022-06-17T03:00"))) // mon thu
+        assert(maybeAdmissionPeriodStart(localDT("2022-02-01T00:00")) == Some(localDT("2022-02-18T03:00"))) // tue mon
+        assert(maybeAdmissionPeriodStart(localDT("2022-08-01T00:00")) == Some(localDT("2022-08-19T03:00"))) // mon wed
+        assert(maybeAdmissionPeriodStart(localDT("2021-08-01T00:00")) == Some(localDT("2021-08-20T03:00"))) // sun tue
+        assert(maybeAdmissionPeriodStart(localDT("2022-10-01T00:00")) == Some(localDT("2022-10-21T03:00"))) // sun mon
+        assert(maybeAdmissionPeriodStart(localDT("2022-07-01T00:00")) == Some(localDT("2022-07-22T03:00"))) // fri sun
+        assert(maybeAdmissionPeriodStart(localDT("2022-12-01T00:00")) == Some(localDT("2022-12-23T03:00"))) // thu sat
+        assert(maybeAdmissionPeriodStart(localDT("2022-01-01T00:00")) == Some(localDT("2022-01-21T03:00"))) // sun mon
+        assert(maybeAdmissionPeriodStart(localDT("2022-09-01T00:00")) == Some(localDT("2022-09-23T03:00"))) // thu fri
 
       "toLocalInterval" in:
         assert(calculator.toLocalInterval(localDT("2022-07-01T00:00")) ==
@@ -725,12 +731,12 @@ final class AdmissionPeriodCalculatorTest extends OurTestSuite:
       val specificDate = localDT("2022-09-28T12:00")
 
       "admissionPeriodStart" in:
-        import calculator.admissionPeriodStart
-        assert(admissionPeriodStart(localDT("2000-01-01T00:00")) == specificDate)
-        assert(admissionPeriodStart(localDT("2022-09-28T17:59")) == specificDate)
-        assert(admissionPeriodStart(localDT("2022-09-28T18:00")) == specificDate)
-        assert(admissionPeriodStart(localDT("2022-09-28T18:01")) == specificDate)
-        assert(admissionPeriodStart(localDT("3333-03-03T03:03")) == specificDate)
+        import calculator.maybeAdmissionPeriodStart
+        assert(maybeAdmissionPeriodStart(localDT("2000-01-01T00:00")) == Some(specificDate))
+        assert(maybeAdmissionPeriodStart(localDT("2022-09-28T17:59")) == Some(specificDate))
+        assert(maybeAdmissionPeriodStart(localDT("2022-09-28T18:00")) == Some(specificDate))
+        assert(maybeAdmissionPeriodStart(localDT("2022-09-28T18:01")) == Some(specificDate))
+        assert(maybeAdmissionPeriodStart(localDT("3333-03-03T03:03")) == Some(specificDate))
 
       "toLocalInterval" in:
         assert(calculator.toLocalInterval(localDT("2000-01-01T00:00")) ==

@@ -359,9 +359,8 @@ final class ScheduleCalculatorTest extends OurTestSuite, ScheduleTester:
         local("2027-04-01T10:30:00")))  // Following period starts immediately, job is late
       assert(times(following) == times(single))
 
-    "Monthly date periods for shorter months are merged" in:
-      // Because february ends with its 29th day, later month days are mapped to this day,
-      // yielding many (maybe overlapping) periods (no good behaviour, I think).
+    "Monthly date periods for non-existent month days are ignored" in:
+      // Before v2.9.2, the periods were merged (see earlier version of this test)
       given zone: ZoneId = ZoneId.of("Europe/Mariehamn")
 
       val schedule = Schedule(Seq(Scheme(
@@ -380,15 +379,6 @@ final class ScheduleCalculatorTest extends OurTestSuite, ScheduleTester:
         local("2027-02-28T08:00:00"), // 2027-02-28
         local("2027-02-28T08:10:00"),
         local("2027-02-28T08:20:00"),
-        local("2027-02-28T09:00:00"), // mapped from 29th
-        local("2027-02-28T09:10:00"),
-        local("2027-02-28T09:20:00"),
-        local("2027-02-28T10:00:00"), // mapped from 30th
-        local("2027-02-28T10:10:00"),
-        local("2027-02-28T10:20:00"),
-        local("2027-02-28T11:00:00"), // mapped from 31th
-        local("2027-02-28T11:10:00"),
-        local("2027-02-28T11:20:00"),
 
         local("2027-03-28T08:00:00"), // 2027-03-28
         local("2027-03-28T08:10:00"),
@@ -416,24 +406,12 @@ final class ScheduleCalculatorTest extends OurTestSuite, ScheduleTester:
 
         local("2027-04-30T10:00:00"), // 2027-04-30
         local("2027-04-30T10:10:00"),
-        local("2027-04-30T10:20:00"),
-        local("2027-04-30T11:00:00"), // mapped from 31th
-        local("2027-04-30T11:10:00"),
-        local("2027-04-30T11:20:00")))
+        local("2027-04-30T10:20:00")))
 
       assert(times == Seq(
         ts"2027-02-28T06:00:00Z",  // 08:00 Europe/Mariehamn (winter time, UTC+2)
         ts"2027-02-28T06:10:00Z",
         ts"2027-02-28T06:20:00Z",
-        ts"2027-02-28T07:00:00Z",  // 09:00
-        ts"2027-02-28T07:10:00Z",
-        ts"2027-02-28T07:20:00Z",
-        ts"2027-02-28T08:00:00Z",  // 10:00
-        ts"2027-02-28T08:10:00Z",
-        ts"2027-02-28T08:20:00Z",
-        ts"2027-02-28T09:00:00Z",  // 11:00
-        ts"2027-02-28T09:10:00Z",
-        ts"2027-02-28T09:20:00Z",
 
         ts"2027-03-28T05:00:00Z",  // 08:00 (summer time since 01:00Z, UTC+3)
         ts"2027-03-28T05:10:00Z",
@@ -461,10 +439,7 @@ final class ScheduleCalculatorTest extends OurTestSuite, ScheduleTester:
 
         ts"2027-04-30T07:00:00Z",  // 10:00
         ts"2027-04-30T07:10:00Z",
-        ts"2027-04-30T07:20:00Z",
-        ts"2027-04-30T08:00:00Z",  // 11:00
-        ts"2027-04-30T08:10:00Z",
-        ts"2027-04-30T08:20:00Z"))
+        ts"2027-04-30T07:20:00Z"))
 
     "JS-2296: Monthly date periods for 30th and 31st, with same daily periods" in:
       // April has no 31st, so the 31st period is skipped in April (and not moved to April 30).
