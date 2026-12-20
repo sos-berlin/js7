@@ -1,6 +1,7 @@
 package js7.core.web.test
 
 import cats.effect.unsafe.IORuntime
+import com.typesafe.config.{Config, ConfigFactory}
 import js7.base.auth.SimpleUser
 import js7.base.config.Js7Config
 import js7.base.configutils.Configs.*
@@ -29,10 +30,17 @@ trait RouteTester extends ScalatestRouteTest, ExceptionHandling:
 
   private given IORuntime = ioRuntime
 
+  /** Override with false to test without authentication. */
+  protected def loopbackIsPublic: Boolean = true
+
+  /** Additional configuration for the GateKeeper, for example users. */
+  protected def authConfig: Config = ConfigFactory.empty
+
   protected final lazy val gateKeeper = new GateKeeper(
     WebServerBinding.localhostHttp(port = 1),
     GateKeeper.Configuration.fromConfig(
-      config"js7.web.server.auth.loopback-is-public = true"
+      config"js7.web.server.auth.loopback-is-public = $loopbackIsPublic"
+        .withFallback(authConfig)
         .withFallback(Js7Config.defaultConfig),
       SimpleUser.apply),
     isLoopback = true)

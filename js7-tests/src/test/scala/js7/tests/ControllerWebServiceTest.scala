@@ -123,12 +123,11 @@ extends OurTestSuite, BeforeAndAfterAll, ControllerAgentForScalaTest:
     for agentPath <- agentPaths do
       controller.eventWatch.await[AgentRefStateEvent.AgentReady](predicate = _.key == agentPath)
 
-  "/controller/api" in:
-    val overview = httpClient.get[Json](Uri(s"$uri/controller/api")).await(99.s)
-    assert(overview.fieldOrThrow("version").stringOrThrow == BuildInfo.prettyVersion)
-    WaitForCondition.waitForCondition(9.s, 10.ms) { Try(overview.fieldOrThrow("initiallyStartedAt")).isSuccess }
-    assert(overview.fieldOrThrow("initiallyStartedAt").longOrThrow >= testStartedAt.toEpochMilli)
-    assert(overview.fieldOrThrow("initiallyStartedAt").longOrThrow < Timestamp.parse("2100-01-01T00:00:00Z").toEpochMilli)
+  "/controller/api without authentication returns only controllerId" in:
+    val json =
+      given IO[Option[SessionToken]] = IO.pure(None)
+      httpClient.get[Json](Uri(s"$uri/controller/api")).await(99.s)
+    assert(json == json"""{"controllerId": "Controller"}""")
 
   "Login" in:
     val cmd = json"""{
@@ -149,6 +148,13 @@ extends OurTestSuite, BeforeAndAfterAll, ControllerAgentForScalaTest:
       */
     assert(response("TYPE").get == "LoggedIn".asJson)
     sessionToken = response("sessionToken").get.asString.get
+
+  "/controller/api/overview" in:
+    val overview = httpClient.get[Json](Uri(s"$uri/controller/api/overview")).await(99.s)
+    assert(overview.fieldOrThrow("version").stringOrThrow == BuildInfo.prettyVersion)
+    WaitForCondition.waitForCondition(9.s, 10.ms) { Try(overview.fieldOrThrow("initiallyStartedAt")).isSuccess }
+    assert(overview.fieldOrThrow("initiallyStartedAt").longOrThrow >= testStartedAt.toEpochMilli)
+    assert(overview.fieldOrThrow("initiallyStartedAt").longOrThrow < Timestamp.parse("2100-01-01T00:00:00Z").toEpochMilli)
 
   "Add workflows" in:
     controller.updateItemsAsSystemUser(
