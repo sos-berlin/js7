@@ -2,6 +2,7 @@ package js7.agent.tests
 
 import cats.effect.unsafe.IORuntime
 import js7.agent.client.AgentClient
+import js7.agent.tests.TestAgentDirectoryProvider.TestUserAndPassword
 import js7.base.BuildInfo
 import js7.base.auth.Admission
 import js7.base.test.OurTestSuite
@@ -24,7 +25,7 @@ final class AgentClientTest extends OurTestSuite, ScalaFutures, AgentTester:
   override lazy val agentConfiguration = newAgentConfiguration()
   private implicit lazy val actorSystem: ActorSystem =
     newActorSystem("AgentClientTest", executionContext = ioRuntime.compute)
-  private lazy val client = AgentClient(Admission(agent.localUri))
+  private lazy val client = AgentClient(Admission(agent.localUri, Some(TestUserAndPassword)))
 
   override def afterAll(): Unit =
     try

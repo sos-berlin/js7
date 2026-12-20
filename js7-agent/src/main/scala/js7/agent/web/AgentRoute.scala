@@ -45,6 +45,7 @@ extends WebLogDirectives, ApiRoute, DirectorMetricsRoute, ClusterNodeRouteBindin
   import routeBinding.webServerBinding
 
   protected def whenShuttingDown = routeBinding.whenStopRequested
+  protected def ownSubagentId = subagentId()
   protected val logDirectory = agentConfiguration.logDirectory
   protected val gateKeeper = GateKeeper(webServerBinding, gateKeeperConf)
 
