@@ -400,6 +400,7 @@ object RunningAgent:
             routeBinding,
             agent.executeCommand,
             clusterNode,
+            () => forDirector.subagent.subagentId,
             conf,
             gateKeeperConf,
             forDirector.sessionRegister

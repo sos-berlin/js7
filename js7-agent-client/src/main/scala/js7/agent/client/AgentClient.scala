@@ -75,7 +75,9 @@ extends HttpSessionApi, PekkoHttpClient, SessionApi.HasUserAndPassword, HttpClus
       post[AgentCommand, AgentCommand.Response](uri = agentUris.command, command)
         .map(_.asInstanceOf[command.Response]))
 
-  final def overview: IO[AgentOverview] = get[AgentOverview](agentUris.overview)
+  final def overview: IO[AgentOverview] =
+    retryIfSessionLost:
+      get[AgentOverview](agentUris.api("overview"))
 
   final def agentEventStream(
     request: EventRequest[Event],

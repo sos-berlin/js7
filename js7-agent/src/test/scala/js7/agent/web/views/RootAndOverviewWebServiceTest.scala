@@ -19,15 +19,27 @@ import js7.data.system.JavaInformation
 import cats.effect.IO
 import cats.effect.Deferred
 import cats.effect.unsafe.IORuntime
+import com.typesafe.config.Config
+import js7.base.configutils.Configs.HoconStringInterpolator
+import js7.data.subagent.SubagentId
+import org.apache.pekko.http.scaladsl.model.StatusCodes.{OK, Forbidden, Unauthorized}
+import org.apache.pekko.http.scaladsl.model.headers.BasicHttpCredentials
 
 /**
  * @author Joacim Zschimmer
  */
-final class RootWebServiceTest extends OurTestSuite, WebServiceTest, RootWebService:
+final class RootAndOverviewWebServiceTest extends OurTestSuite, WebServiceTest, RootAndOverviewWebService:
 
   private given IORuntime = ioRuntime
 
   protected def whenShuttingDown = Deferred.unsafe
+
+  protected def ownSubagentId = Some(SubagentId("SUBAGENT"))
+
+  override def testConfig: Config =
+    config"""
+      js7.auth.users.USER.password = "plain:PASSWORD"
+      """.withFallback(super.testConfig)
 
   protected def agentOverview = IO.pure(AgentOverview(
     startedAt = Timestamp.parse("2015-06-01T12:00:00Z"),
@@ -67,9 +79,33 @@ final class RootWebServiceTest extends OurTestSuite, WebServiceTest, RootWebServ
     pathSegments("agent/api"):
       apiRootRoute
 
+  private val credentials = BasicHttpCredentials("USER", "PASSWORD")
+
+  private val overviewRoute_ =
+    pathSegments("agent/api/overview"):
+      overviewRoute
+
   "overview" - {
-    "Accept: application/json returns compact JSON" in {
+    "/agent/api without authentication returns only SubagentId" in {
       Get("/agent/api") ~> Accept(`application/json`) ~> route ~> check:
-        assert(responseAs[Json] == expectedOverviewJson)
-        assert(!response.utf8String.await(99.s).contains(" ")) // Compact JSON
+        assert(status == OK)
+        assert(responseAs[Json] == json"""{"subagentId": "SUBAGENT"}""")
+    }
+
+    "/agent/api with authentication returns AgentOverview as compact JSON" in {
+      Get("/agent/api") ~> Accept(`application/json`) ~> addCredentials(credentials) ~>
+        route ~> check:
+          assert(responseAs[Json] == expectedOverviewJson)
+          assert(!response.utf8String.await(99.s).contains(" ")) // Compact JSON
+    }
+
+    "/agent/api/overview with authentication returns AgentOverview" in {
+      Get("/agent/api/overview") ~> Accept(`application/json`) ~> addCredentials(credentials) ~>
+        overviewRoute_ ~> check:
+          assert(responseAs[Json] == expectedOverviewJson)
+    }
+
+    "/agent/api/overview without authentication is rejected" in {
+      Get("/agent/api/overview") ~> Accept(`application/json`) ~> overviewRoute_ ~> check:
+        assert(status == Unauthorized || status == Forbidden)
     }}

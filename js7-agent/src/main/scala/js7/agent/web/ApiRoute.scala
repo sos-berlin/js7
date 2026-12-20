@@ -1,6 +1,6 @@
 package js7.agent.web
 
-import js7.agent.web.views.RootWebService
+import js7.agent.web.views.RootAndOverviewWebService
 import js7.cluster.web.ClusterRoute
 import js7.common.pekkohttp.web.session.SessionRoute
 import js7.journal.web.JournalRoute
@@ -13,7 +13,7 @@ import org.apache.pekko.http.scaladsl.server.Route
   */
 trait ApiRoute
 extends
-  RootWebService,
+  RootAndOverviewWebService,
   CommandWebService,
   EventRoute,
   SessionRoute,
@@ -27,6 +27,7 @@ extends
       case "session" => sessionRoute
       case "journal" => journalRoute
       case "cluster" => clusterRoute
+      case "overview" => overviewRoute
       case _ => complete(NotFound)
     } ~
     pathEndOrSingleSlash:
