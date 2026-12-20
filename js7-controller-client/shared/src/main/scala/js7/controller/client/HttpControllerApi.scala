@@ -60,7 +60,8 @@ extends EventApi, HttpClusterNodeApi, HttpSessionApi, HasIsIgnorableStackTrace:
   //    .map(_.asInstanceOf[command.Response])
 
   final def overview: IO[ControllerOverview] =
-    httpClient.get[ControllerOverview](uris.overview)
+    retryIfSessionLost:
+      httpClient.get[ControllerOverview](uris.api("/overview"))
 
   final def addOrder(order: FreshOrder): IO[Boolean] =
     val uri = uris.order.add

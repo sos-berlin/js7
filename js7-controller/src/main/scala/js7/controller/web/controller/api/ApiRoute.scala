@@ -29,7 +29,8 @@ extends ControllerRouteProvider,
   SnapshotRoute,
   SessionRoute,
   ClusterRoute,
-  LogRoute:
+  LogRoute,
+  OverviewRoute:
 
   final val apiRoute: Route =
     respondWithHeaders(StandardResponseHeaders):
@@ -46,6 +47,7 @@ extends ControllerRouteProvider,
         case "session"     => sessionRoute
         case "item"        => itemRoute
         case "log"         => logRoute
+        case "overview"    => overviewRoute
         case _ => complete(NotFound)
       } ~
       pathEndOrSingleSlash:
