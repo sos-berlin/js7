@@ -14,8 +14,6 @@ ENV PATH="$JAVA_HOME/bin:$PATH"
 COPY --from=eclipse-temurin:27-jdk $JAVA_HOME $JAVA_HOME
 # Own Docker image layer with downloaded microdnf metadata (may take several seconds)
 RUN yum -y install procps git unzip which sudo openssl
-# Until here, same Dockerfile command sequence as in build-with-docker for shorter build time
-#———————————————————————————————————————————————————————————————————————————————
 
 # UID of the 'js7'. The mounted volume /var/opt/js7 must be rwx for this UID
 # Used as group ID, too.

@@ -1,23 +1,32 @@
-FROM almalinux:10
+FROM eclipse-temurin:17 AS jdk
+
+# A smaller JDK: jmods is needed only for jlink, which is not used here
+RUN rm -rf "$JAVA_HOME/jmods"
+
+FROM almalinux:10-minimal
 
 ENV LANG=C.UTF-8
 
 ENV JAVA_HOME=/opt/java/openjdk
 ENV PATH="${JAVA_HOME}/bin:${PATH}"
 
-COPY --from=eclipse-temurin:17 $JAVA_HOME $JAVA_HOME
+COPY --from=jdk $JAVA_HOME $JAVA_HOME
 
 # Own Docker image layer with downloaded microdnf metadata (may take several seconds)
-RUN yum -y install procps git unzip which sudo openssl
-# Until here, same Dockerfile command sequence as in JS7 Docker example for shorter build time
-#———————————————————————————————————————————————————————————————————————————————
-
 RUN <<END
   # Install packages
   set -euo pipefail
-  yum -y install nodejs
-  yum clean packages
+  microdnf -y install --setopt=install_weak_deps=0 --nodocs \
+    procps git unzip which sudo openssl tar gzip shadow-utils
+  #microdnf -y install nodejs
+  microdnf clean all
 END
+
+#RUN <<END
+#  set -euo pipefail
+#  microdnf -y install --setopt=install_weak_deps=0 --nodocs nodejs
+#  microdnf clean all
+#END
 
 RUN <<END
   # Install sbt
@@ -31,7 +40,9 @@ RUN <<END
   curl --location https://github.com/sbt/sbt/releases/download/v$sbtVersion/sbt-$sbtVersion.tgz \
        --output sbt.tgz
   echo "$sbtSHA256 sbt.tgz" | sha256sum --check
-  tar xzf sbt.tgz --directory=/opt/lib/sbt-$sbtVersion --strip-components=1 sbt/
+  # Exclude the native sbtn clients (about 160 MB), not used in a container build
+  tar xzf sbt.tgz --directory=/opt/lib/sbt-$sbtVersion --strip-components=1 \
+      --exclude='sbt/bin/sbtn-*' sbt/
   rm sbt.tgz
   ln -snf /opt/lib/sbt-$sbtVersion/bin/sbt /usr/local/bin/sbt
 END
@@ -43,7 +54,9 @@ RUN <<END
   mkdir --parents /home/build/mount/{.cache,.ivy2,.npm,.sbt}
   ln -s /home/build/mount/{.cache,.ivy2,.npm,.sbt} /home/build/
   mkdir /home/build/js7
-  chown -R build.build /home/build/
+  chown -R build:build /home/build/
+  # The container may run with any UID (docker run --user), so the volume must be writable for all
+  chmod -R a+rwX /home/build/mount
 END
 
 # echo "build ALL=(ALL) NOPASSWD: ALL" >>/etc/sudoers
