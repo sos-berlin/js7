@@ -131,6 +131,29 @@ extends OurTestSuite, ControllerAgentForScalaTest:
     eventWatch.awaitNext[OrderFinished](_.key == orderId)
     eventWatch.awaitNext[OrderDeleted](_.key == orderId)
 
+  "JS-2293 Delete a FileWatch with multiple Orders waiting for ExternalOrderVanished" in:
+    val names = Seq("MULTI-1", "MULTI-2", "MULTI-3")
+    val orderIds = names.map(name => OrderId(s"file:TEST-WATCH:$name"))
+    for name <- names do watchDirectory / name := ""
+    for orderId <- orderIds do eventWatch.awaitKey[OrderProcessingStarted](orderId)
+
+    TestJob.continue(3)
+    for orderId <- orderIds do eventWatch.awaitKey[OrderFinished](orderId)
+
+    // Delete the FileWatch //
+    deleteItems(fileWatch.path)
+    eventWatch.awaitNext[ItemDeleted](_.event.key == fileWatch.path)
+
+    // Orders are deleted //
+    for orderId <- orderIds do eventWatch.await[OrderDeleted](_.key == orderId)
+    assert(orderIds.forall(orderId => !controllerState.idToOrder.contains(orderId)))
+
+    for name <- names do delete(watchDirectory / name)
+
+    // Restore fileWatch for next test
+    updateItems(fileWatch)
+    eventWatch.awaitNext[ItemAttached](_.event.key == fileWatch.path)
+
 
 object FileWatchDeletionTest:
   private val agentPath = AgentPath("AGENT-A")
@@ -138,7 +161,7 @@ object FileWatchDeletionTest:
   private val workflow = Workflow(
     WorkflowPath("WORKFLOW"),
     Seq(
-      TestJob.execute(agentPath)))
+      TestJob.execute(agentPath, processLimit = 100)))
 
   private class TestJob extends SemaphoreJob(TestJob)
   private object TestJob extends SemaphoreJob.Companion[TestJob]
