@@ -33,7 +33,7 @@ for arg in "$@"; do :
 done
 
 if [ $explicitController == 0 ]; then
-  args+=("--controller=https://controller:4443" "--controller=https://backup-controller:4443")
+  args+=("--controller=https://js7-controller:4443" "--controller=https://js7-backup-controller:4443")
 fi
 
 logs="$data/logs"

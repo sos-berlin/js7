@@ -5,10 +5,13 @@ cd "$(cd "$(realpath "${0%/*}")"/../../build/bin/../.. && pwd)"
 
 test -d volumes || (echo "Missing 'volumes' directory" && exit 1)
 
-mkdir -p volumes/testAddOrders/data/logs
-
 dir="$PWD/volumes/testAddOrders"
-rm -rf "${dir:?}"/*
+mkdir -p "$dir/data/logs"
+rm -rf "$dir/data"
+mkdir -p "$dir/data/logs"
+test -f "$dir/config/private/https-keystore.p12" \
+  || (echo "Missing $dir/config/private/https-keystore.p12. Run prepare" && exit 1)
+
 docker run \
   --cpus=1 \
   --volume="$dir":/var/opt/js7/testAddOrders \

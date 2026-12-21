@@ -133,7 +133,7 @@ object TestAddOrders:
     Pekkos.actorSystemResource("TestAddOrders", config)
       .flatMap: actorSystem =>
         ControllerApi.resource(
-          admissionsToApiResource(settings.admissions)(using actorSystem),
+          admissionsToApiResource(settings.admissions, settings.httpsConfig)(using actorSystem),
           proxyConf = ProxyConfs.fromConfig(config))
       .use: controllerApi =>
         val testAddOrders = new TestAddOrders(controllerApi, settings)
