@@ -79,6 +79,7 @@ object JavaMainLockfileSupport:
 
           case Success(_) =>
             IO.blocking:
+              lockFileChannel.truncate(0)
               lockFileChannel.write:
                 ByteBuffer.wrap:
                   ProcessHandle.current.pid.toString.getBytes(UTF_8)
